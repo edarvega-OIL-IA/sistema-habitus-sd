@@ -32,12 +32,12 @@ export interface ResultadoNotaCredito {
  * en Registro de Ventas o Correcciones) — no tiene el caso de uso de un
  * webhook sin sesión detrás.
  *
- * NO mueve dinero real (venta_pagos / movimientos financieros) — solo
- * revierte stock y anula la venta. Si el caso real implica devolver plata
- * al cliente, o si el cobro ya hecho se aplica a la venta nueva/corregida,
- * eso es una decisión que el usuario define aparte (mismo criterio dual que
- * ya existe en EditarItemsVentaModal: "cobrar/devolver ahora" vs "ajuste
- * contable sin mover plata") — pendiente de decidir antes de automatizarlo.
+ * Al confirmarse: revierte stock, anula la venta y ELIMINA el/los Ingresos de
+ * `movimientos` de esa venta (decisión 02/12/2026, mismo criterio que
+ * anularVenta(): una venta anulada no deja ingreso; Caja ya ignora las
+ * ventas anuladas para el efectivo esperado). NO toca `venta_pagos` (queda
+ * como registro del cobro original). Si hay que devolver plata al cliente,
+ * no hace falta cargar nada más: sin ingreso, el neto ya da cero.
  */
 export async function emitirNotaCreditoVenta(
   ventaId: number,
@@ -218,9 +218,30 @@ export async function emitirNotaCreditoVenta(
 
       await supabase.from('ventas').update({ estado_venta_id: ESTADO_VENTA_ANULADA }).eq('id', ventaId)
 
+      // Revertir el ingreso en el ledger (movimientos) generado al confirmar
+      // la venta — mismo criterio que anularVenta() (Caso A): una venta
+      // anulada no deja ingreso. Sin esto, el cobro de la venta anulada
+      // quedaba duplicado con el de la venta nueva (detectado 02/12/2026,
+      // NC de la venta #2157). Solo Ingresos: un Egreso de devolución cargado
+      // aparte (origen distinto) no se toca.
+      const { error: movError } = await supabase
+        .from('movimientos')
+        .delete()
+        .eq('origen_tipo', 'venta')
+        .eq('origen_id', ventaId)
+        .eq('tipo', 'Ingreso')
+
+      if (movError) {
+        console.error('Error al revertir movimiento de venta', ventaId, 'tras NC:', movError.message)
+        return {
+          ok: true,
+          mensaje: `Nota de Crédito C ${respuesta.comprobante_nro} — CAE ${caeLimpio}. Venta anulada y stock revertido, PERO no se pudo eliminar el ingreso de caja (${movError.message}) — avisar a Ariel.`,
+        }
+      }
+
       return {
         ok: true,
-        mensaje: `Nota de Crédito C ${respuesta.comprobante_nro} — CAE ${caeLimpio}. Venta anulada y stock revertido.`,
+        mensaje: `Nota de Crédito C ${respuesta.comprobante_nro} — CAE ${caeLimpio}. Venta anulada, stock revertido e ingreso de caja eliminado.`,
       }
     } else {
       const mensajeError = respuesta.errores?.join(' | ') || 'ARCA/TusFacturasAPP rechazó la Nota de Crédito sin detalle'
