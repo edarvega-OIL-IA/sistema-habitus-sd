@@ -634,15 +634,15 @@ export default function RegistroVentasPage() {
                         </p>
                       )}
                       <div className="flex justify-end border-t border-gray-200 pt-3">
-                        <div className="min-w-64">
+                        <div className="min-w-96">
                           <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-2">Forma de cobro</p>
                           <div className="space-y-1">
                             {(v.venta_pagos || []).map((pago: any, i: number) => (
-                              <div key={i} className="flex justify-between text-xs">
+                              <div key={i} className="flex justify-between gap-8 text-xs">
                                 <span className="text-gray-500">
                                   {pago.medios_pago?.nombre}
                                   {pago.emisores_pago?.nombre && ` — ${pago.emisores_pago.nombre}`}
-                                  {pago.referencia && <span className="ml-2 text-gray-400">Ref. {pago.referencia}</span>}
+                                  {pago.referencia && <span className="ml-3 text-gray-400">Ref. {pago.referencia}</span>}
                                 </span>
                                 <span className="font-medium text-gray-700">{fmt(pago.monto)}</span>
                               </div>
