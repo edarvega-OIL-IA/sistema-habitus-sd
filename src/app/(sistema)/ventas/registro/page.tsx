@@ -22,13 +22,14 @@ interface Venta {
   cierres_turno: { turno_id: number; turnos: { nombre: string } | null } | null
   cliente_id: number
   venta_items: { cantidad: number; precio_unitario: number; descuento_pct: number; subtotal: number; articulos: { nombre: string } | null }[]
-  venta_pagos: { monto: number; medios_pago: { nombre: string } | null; emisores_pago: { nombre: string } | null }[]
+  venta_pagos: { monto: number; referencia: string | null; medios_pago: { nombre: string } | null; emisores_pago: { nombre: string } | null }[]
 }
 
 interface Comprobante {
   venta_id: number
   estado_fiscal_id: number
   factura_cae: string | null
+  numero: number | null
 }
 
 // tipos_comprobante.id — verificado contra producción
@@ -131,7 +132,7 @@ export default function RegistroVentasPage() {
         estados_venta ( nombre ),
         cierres_turno ( turno_id, turnos(nombre) ),
         venta_items ( cantidad, precio_unitario, descuento_pct, subtotal, articulos(nombre) ),
-        venta_pagos ( monto, medios_pago(nombre), emisores_pago(nombre) )
+        venta_pagos ( monto, referencia, medios_pago(nombre), emisores_pago(nombre) )
       `)
       .eq('sucursal_id', 1)
       .order('id', { ascending: false })
@@ -142,7 +143,7 @@ export default function RegistroVentasPage() {
       const ventaIds = data.map(v => v.id)
       const { data: comprobantesData } = await supabase
         .from('comprobantes')
-        .select('venta_id, estado_fiscal_id, factura_cae')
+        .select('venta_id, estado_fiscal_id, factura_cae, numero')
         .in('venta_id', ventaIds)
         .eq('tipo_comprobante_id', TIPO_COMPROBANTE_ID_FACTURA)
 
@@ -613,6 +614,12 @@ export default function RegistroVentasPage() {
                           ))}
                         </tbody>
                       </table>
+                      {comprobante && comprobante.estado_fiscal_id === 3 && comprobante.numero !== null && (
+                        <p className="text-xs text-gray-500 mb-2">
+                          Factura C N° <span className="font-medium text-gray-700">{String(comprobante.numero).padStart(8, '0')}</span>
+                          {comprobante.factura_cae && <> · CAE <span className="font-medium text-gray-700">{comprobante.factura_cae}</span></>}
+                        </p>
+                      )}
                       <div className="flex justify-between text-xs text-gray-400 mb-1">
                         <span>Subtotal artículos</span>
                         <span>{fmt(v.subtotal)}</span>
@@ -635,6 +642,7 @@ export default function RegistroVentasPage() {
                                 <span className="text-gray-500">
                                   {pago.medios_pago?.nombre}
                                   {pago.emisores_pago?.nombre && ` — ${pago.emisores_pago.nombre}`}
+                                  {pago.referencia && <span className="ml-2 text-gray-400">Ref. {pago.referencia}</span>}
                                 </span>
                                 <span className="font-medium text-gray-700">{fmt(pago.monto)}</span>
                               </div>
