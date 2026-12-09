@@ -154,6 +154,7 @@ export default function ArticulosPage() {
             sabores ( nombre )
           `)
           .eq('activo', true)
+          .eq('es_combo', false) // los combos se administran en Artículos → Administrar Combos
           .order('nombre'),
         supabase
           .from('articulo_stock')

@@ -76,7 +76,7 @@ export default function ActualizarFotosPage() {
       ] = await Promise.all([
         supabase.from('articulos')
           .select('id, nombre, codigo_interno, codigo_barra, rubro_id, marca_id, disponible_local, disponible_web')
-          .eq('activo', true).order('nombre'),
+          .eq('activo', true).eq('es_combo', false).order('nombre'), // las fotos de los combos se suben en Administrar Combos
         supabase.from('articulo_stock').select('articulo_id, stock_actual, stock_min').eq('sucursal_id', 1),
         supabase.from('rubros').select('id, nombre').eq('activo', true).order('nombre'),
         supabase.from('marcas').select('id, nombre').eq('activo', true).order('nombre'),

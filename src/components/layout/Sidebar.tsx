@@ -50,6 +50,7 @@ const nav: NavItem[] = [
     icon: '📦',
     children: [
       { label: 'Administrar Artículos', href: '/articulos' },
+      { label: 'Administrar Combos', href: '/articulos/combos' },
       { label: 'Actualizar Precios', href: '/articulos/precios' },
       { label: 'Actualizar Fotos', href: '/articulos/fotos' },
       { label: 'Historial de Artículos', href: '/articulos/historial' },
