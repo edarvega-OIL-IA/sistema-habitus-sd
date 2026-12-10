@@ -1094,7 +1094,7 @@ export default function ReportesPage() {
                       tickFormatter={(v: any) => `${Math.round(Number(v))}%`}
                       tick={{ fontSize: esMovil ? 10 : 11 }}
                       width={esMovil ? 40 : 60}
-                      domain={['auto', 'auto']}
+                      domain={[(min: number) => Math.min(0, Math.floor(min / 10) * 10), 'auto']}
                     />
                     <ReferenceLine
                       y={PISO_MARGEN_CUOTAS}
