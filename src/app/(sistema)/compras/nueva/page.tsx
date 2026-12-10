@@ -45,7 +45,7 @@ async function cargarCatalogoArticulos(): Promise<any[]> {
       id, nombre, codigo_interno, codigo_barra, costo_sin_iva, tasa_iva_id,
       precio_local, precio_web, precio_mayorista, precio_oferta_web, disponible_local,
       rubros ( nombre ), marcas ( nombre )
-    `).eq('activo', true).order('nombre').order('id').range(desde, desde + TAM - 1)
+    `).eq('activo', true).eq('es_combo', false).order('nombre').order('id').range(desde, desde + TAM - 1) // los combos no se compran: se arman con artículos que ya se compran
     if (error || !data) break
     todos.push(...data)
     if (data.length < TAM) break

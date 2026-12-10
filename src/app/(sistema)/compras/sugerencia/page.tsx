@@ -139,8 +139,29 @@ export default function SugerenciaCompraPage() {
         .select('id, nombre, nombre_base, rubro_id, marca_id')
         .eq('activo', true)
         .eq('disponible_local', true)
+        .eq('es_combo', false) // un combo no se compra ni tiene stock propio: su venta cuenta en los artículos que lo componen
 
       if (articulosError) throw articulosError
+
+      // Contenido de los combos: las ventas y presupuestos de un combo se
+      // convierten en demanda de cada artículo que lo compone (cantidad × receta).
+      const { data: comboItemsData, error: comboItemsError } = await supabase
+        .from('articulo_combo_items')
+        .select('combo_id, articulo_id, cantidad')
+
+      if (comboItemsError) throw comboItemsError
+
+      const recetasCombo = new Map<number, { articuloId: number; cantidad: number }[]>()
+      ;(comboItemsData || []).forEach(ci => {
+        const lista = recetasCombo.get(ci.combo_id) || []
+        lista.push({ articuloId: ci.articulo_id, cantidad: Number(ci.cantidad) })
+        recetasCombo.set(ci.combo_id, lista)
+      })
+      // Devuelve [artículo físico, cantidad] — un artículo suelto se devuelve a sí mismo
+      const expandirCombo = (articuloId: number, cantidad: number): { id: number; cantidad: number }[] => {
+        const receta = recetasCombo.get(articuloId)
+        return receta ? receta.map(c => ({ id: c.articuloId, cantidad: c.cantidad * cantidad })) : [{ id: articuloId, cantidad }]
+      }
 
       // IMPORTANTE: usar nombre (armado por el trigger fn_generar_nombre_articulo
       // con base+sabor+marca), NUNCA nombre_base — nombre_base no distingue
@@ -187,9 +208,11 @@ export default function SugerenciaCompraPage() {
           ;(presupuestoItemsData || []).forEach(it => {
             const info = presupuestoInfoMap.get(it.presupuesto_id)
             if (!info) return
-            const detalle = detallePresupuestosMap.get(it.articulo_id) || []
-            detalle.push({ numero: info.numero, cantidad: it.cantidad, estado: info.estado })
-            detallePresupuestosMap.set(it.articulo_id, detalle)
+            expandirCombo(it.articulo_id, it.cantidad).forEach(destino => {
+              const detalle = detallePresupuestosMap.get(destino.id) || []
+              detalle.push({ numero: info.numero, cantidad: destino.cantidad, estado: info.estado })
+              detallePresupuestosMap.set(destino.id, detalle)
+            })
           })
         }
       }
@@ -269,12 +292,14 @@ export default function SugerenciaCompraPage() {
           ;(itemsData || []).forEach(it => {
             const fecha = ventaFechaMap.get(it.venta_id)
             if (!fecha) return
-            const prev = unidadesPorArticulo.get(it.articulo_id) || { 1: 0, 3: 0, 6: 0, 12: 0 }
-            if (fecha >= cutoff1) prev[1] += it.cantidad
-            if (fecha >= cutoff3) prev[3] += it.cantidad
-            if (fecha >= cutoff6) prev[6] += it.cantidad
-            if (fecha >= cutoff12) prev[12] += it.cantidad
-            unidadesPorArticulo.set(it.articulo_id, prev)
+            expandirCombo(it.articulo_id, it.cantidad).forEach(destino => {
+              const prev = unidadesPorArticulo.get(destino.id) || { 1: 0, 3: 0, 6: 0, 12: 0 }
+              if (fecha >= cutoff1) prev[1] += destino.cantidad
+              if (fecha >= cutoff3) prev[3] += destino.cantidad
+              if (fecha >= cutoff6) prev[6] += destino.cantidad
+              if (fecha >= cutoff12) prev[12] += destino.cantidad
+              unidadesPorArticulo.set(destino.id, prev)
+            })
           })
         }
       }
