@@ -906,7 +906,7 @@ export default function ReportesPage() {
           </p>
 
           {/* Tarjetas: una por gráfico. Al tocarla se muestra su gráfico más abajo (uno solo a la vez). */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2">
             {GRAFICOS.map(g => {
               const activo = abiertos.includes(g.id)
               const Icono = g.icono
@@ -916,15 +916,15 @@ export default function ReportesPage() {
                   type="button"
                   onClick={() => alternarGrafico(g.id)}
                   aria-pressed={activo}
-                  className={`text-left rounded-lg border p-3 sm:p-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a19a] ${
+                  title={g.descripcion}
+                  className={`text-left rounded-lg border px-3 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a19a] ${
                     activo ? 'border-[#00a19a] bg-[#00a19a]/5' : 'border-gray-200 bg-white hover:border-gray-300'
                   }`}
                 >
                   <span className="flex items-center gap-2">
-                    <Icono className={`w-4 h-4 ${activo ? 'text-[#00a19a]' : 'text-gray-400'}`} />
-                    <span className="text-sm font-semibold text-[#3c3c3b]">{g.titulo}</span>
+                    <Icono className={`w-4 h-4 shrink-0 ${activo ? 'text-[#00a19a]' : 'text-gray-400'}`} />
+                    <span className="text-xs sm:text-sm leading-tight font-semibold text-[#3c3c3b]">{g.titulo}</span>
                   </span>
-                  <span className="block text-xs text-gray-500 mt-1">{g.descripcion}</span>
                 </button>
               )
             })}
