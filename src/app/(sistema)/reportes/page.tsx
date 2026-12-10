@@ -47,6 +47,14 @@ interface ProveedorCompras {
 // Un color por proveedor (de mayor a menor compra); si hubiera más de 8 se repiten.
 const COLORES_PROVEEDOR = ['#00a19a', '#3c3c3b', '#D97706', '#2563EB', '#7C3AED', '#DB2777', '#65A30D', '#0891B2']
 
+// Tarjetas de la pantalla: una por gráfico. Para sumar un gráfico nuevo: agregar
+// una tarjeta acá y envolver su bloque en `abiertos.has('<id>') && (...)`.
+const GRAFICOS = [
+  { id: 'utilidad', titulo: 'Utilidad mensual', descripcion: 'Utilidad bruta, gastos fijos y utilidad neta mes a mes.', icono: Percent },
+  { id: 'ventas', titulo: 'Ventas mensuales', descripcion: 'Ventas por tramo del mes y punto de equilibrio.', icono: TrendingUp },
+  { id: 'compras', titulo: 'Compras por proveedor', descripcion: 'Lo comprado a cada proveedor, mes a mes.', icono: ShoppingCart },
+]
+
 const NOMBRES_MES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
 
 export default function ReportesPage() {
@@ -61,6 +69,8 @@ export default function ReportesPage() {
   const [ventanaInicio, setVentanaInicio] = useState<number | null>(null)
   const [mesActualIdx, setMesActualIdx] = useState(0)
   const [esMovil, setEsMovil] = useState(false)
+  // Gráficos abiertos (se pueden ver varios a la vez para compararlos). Arranca con Utilidad mensual.
+  const [abiertos, setAbiertos] = useState<Set<string>>(new Set(['utilidad']))
   // Compras: monto por mes ('YYYY-MM') y por proveedor ('p<id>'), y la lista de proveedores
   const [comprasPorMes, setComprasPorMes] = useState<Record<string, Record<string, number>>>({})
   const [proveedoresCompras, setProveedoresCompras] = useState<ProveedorCompras[]>([])
@@ -103,6 +113,15 @@ export default function ReportesPage() {
     const y2 = Math.floor(total / 12)
     const m2 = (total % 12) + 1
     return `${y2}-${String(m2).padStart(2, '0')}`
+  }
+
+  function alternarGrafico(id: string) {
+    setAbiertos(prev => {
+      const nuevo = new Set(prev)
+      if (nuevo.has(id)) nuevo.delete(id)
+      else nuevo.add(id)
+      return nuevo
+    })
   }
 
   function partirEnLotes<T>(arr: T[], tam: number): T[][] {
@@ -367,7 +386,39 @@ export default function ReportesPage() {
             al momento del backfill, no el costo real de esa fecha). Desde el 30/07 el costo por venta es exacto.
           </p>
 
+          {/* Tarjetas: una por gráfico. Al tocarla se muestra/oculta su gráfico más abajo. */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {GRAFICOS.map(g => {
+              const activo = abiertos.has(g.id)
+              const Icono = g.icono
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => alternarGrafico(g.id)}
+                  aria-pressed={activo}
+                  className={`text-left rounded-lg border p-3 sm:p-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a19a] ${
+                    activo ? 'border-[#00a19a] bg-[#00a19a]/5' : 'border-gray-200 bg-white hover:border-gray-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Icono className={`w-4 h-4 ${activo ? 'text-[#00a19a]' : 'text-gray-400'}`} />
+                    <span className="text-sm font-semibold text-[#3c3c3b]">{g.titulo}</span>
+                  </span>
+                  <span className="block text-xs text-gray-500 mt-1">{g.descripcion}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          {abiertos.size === 0 && (
+            <div className="bg-white rounded-lg border border-gray-200 p-6 text-center text-sm text-gray-400">
+              Elegí una o más tarjetas para ver los gráficos.
+            </div>
+          )}
+
           {/* Utilidad mensual */}
+          {abiertos.has('utilidad') && (
           <div className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
               <Percent className="w-4 h-4 text-gray-400" />
@@ -459,8 +510,10 @@ export default function ReportesPage() {
               Gastos fijos.
             </p>
           </div>
+          )}
 
           {/* Ventas mensuales + Punto de equilibrio */}
+          {abiertos.has('ventas') && (
           <div className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-gray-400" />
@@ -541,8 +594,10 @@ export default function ReportesPage() {
               (misma lógica que el Dashboard). Los meses sin margen positivo no muestran línea.
             </p>
           </div>
+          )}
 
           {/* Compras mensuales por proveedor */}
+          {abiertos.has('compras') && (
           <div className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
               <ShoppingCart className="w-4 h-4 text-gray-400" />
@@ -619,6 +674,7 @@ export default function ReportesPage() {
               </>
             )}
           </div>
+          )}
         </>
       )}
     </div>
