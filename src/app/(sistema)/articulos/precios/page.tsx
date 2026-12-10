@@ -72,6 +72,13 @@ function calcularUtilidadPct(precio: number, costoConIva: number): number {
   return ((precio - costoConIva) / costoConIva) * 100
 }
 
+// Margen real = ganancia sobre el PRECIO de venta (agregado 10/12/2026).
+// Distinto del markup (que es sobre el costo): 142,7% de markup = 58,8% de margen.
+function calcularMargenPct(precio: number, costoConIva: number): number {
+  if (!precio) return 0
+  return ((precio - costoConIva) / precio) * 100
+}
+
 function calcularPrecioDesdeUtilidad(utilidadPct: number, costoConIva: number): number {
   return costoConIva * (1 + utilidadPct / 100)
 }
@@ -666,11 +673,12 @@ function ActualizarPreciosContent() {
                 <th className="text-left px-4 py-3 text-xs text-gray-600 font-semibold">Artículo</th>
                 <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold">{RECUPERA_IVA_COMPRAS ? 'Costo c/IVA' : 'Costo'}</th>
                 <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold">Precio actual</th>
-                <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold">Utilidad actual</th>
+                <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold">Markup actual</th>
+                <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold" title="Ganancia sobre el precio local: (precio − costo) ÷ precio. Se recalcula al editar el precio local.">Margen real</th>
                 <th className="text-center px-4 py-3 text-xs text-gray-600 font-semibold">Actualizado</th>
                 <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold w-32">Precio local</th>
                 <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold w-32">Precio web</th>
-                <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold w-24">Utilidad %</th>
+                <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold w-24" title="Recargo sobre el costo (markup). Modificarlo actualiza el precio local.">Markup %</th>
                 <th className="px-4 py-3 w-24"></th>
               </tr>
             </thead>
@@ -693,6 +701,9 @@ function ActualizarPreciosContent() {
                     <td className="px-4 py-3 text-right text-gray-500">${fmtMonto(it.costoConIva)}</td>
                     <td className="px-4 py-3 text-right text-gray-500">${fmtMonto(it.precioActual)}</td>
                     <td className="px-4 py-3 text-right text-gray-500">{it.utilidadActual.toFixed(1)}%</td>
+                    <td className="px-4 py-3 text-right font-medium text-gray-700">
+                      {precioParsed > 0 ? `${calcularMargenPct(precioParsed, it.costoConIva).toFixed(1)}%` : '—'}
+                    </td>
                     <td className={`px-4 py-3 text-center text-xs ${alertaFuerte ? 'text-orange-600 font-medium' : 'text-gray-400'}`}>
                       {alertaFuerte && (
                         <span title="El costo cambió después de la última revisión de precio" className="mr-1">⚠</span>
