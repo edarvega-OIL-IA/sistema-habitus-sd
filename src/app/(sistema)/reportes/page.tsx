@@ -6,7 +6,7 @@ import {
   BarChart, Bar, ComposedChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, LabelList,
 } from 'recharts'
-import { TrendingUp, Percent, Calendar } from 'lucide-react'
+import { TrendingUp, Percent, Calendar, ShoppingCart } from 'lucide-react'
 
 interface MesData {
   mes: string      // 'YYYY-MM'
@@ -28,6 +28,25 @@ const COLOR_T1 = '#7fd4cf' // días 1 a 10
 const COLOR_T2 = '#00a19a' // días 11 a 20
 const COLOR_T3 = '#00615d' // días 21 a fin de mes
 
+// Compras mensuales por proveedor: una fila por mes con una columna numérica
+// por proveedor (clave `p<id>`), más el total del mes.
+interface FilaCompras {
+  mes: string
+  label: string
+  labelCorto: string
+  totalMes: number
+  [clave: string]: string | number
+}
+
+interface ProveedorCompras {
+  key: string     // 'p<id>' — nombre de la columna en FilaCompras
+  nombre: string
+  color: string
+}
+
+// Un color por proveedor (de mayor a menor compra); si hubiera más de 8 se repiten.
+const COLORES_PROVEEDOR = ['#00a19a', '#3c3c3b', '#D97706', '#2563EB', '#7C3AED', '#DB2777', '#65A30D', '#0891B2']
+
 const NOMBRES_MES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
 
 export default function ReportesPage() {
@@ -42,6 +61,9 @@ export default function ReportesPage() {
   const [ventanaInicio, setVentanaInicio] = useState<number | null>(null)
   const [mesActualIdx, setMesActualIdx] = useState(0)
   const [esMovil, setEsMovil] = useState(false)
+  // Compras: monto por mes ('YYYY-MM') y por proveedor ('p<id>'), y la lista de proveedores
+  const [comprasPorMes, setComprasPorMes] = useState<Record<string, Record<string, number>>>({})
+  const [proveedoresCompras, setProveedoresCompras] = useState<ProveedorCompras[]>([])
 
   // Celular = ancho < 640px (breakpoint `sm` de Tailwind). En celular los
   // gráficos muestran menos meses, etiquetas compactas y sin rotar, para que
@@ -183,6 +205,43 @@ export default function ReportesPage() {
         costosFijosPorMes.set(mes, (costosFijosPorMes.get(mes) || 0) + m.monto)
       })
 
+      // Compras: órdenes de compra Confirmadas (estado 2), por proveedor y por
+      // mes de la fecha de la orden. Se suma `total` (incluye el flete).
+      const { data: ocData, error: ocError } = await supabase
+        .from('ordenes_compra')
+        .select('proveedor_id, fecha_orden, total')
+        .eq('estado_orden_compra_id', 2)
+        .gte('fecha_orden', mesInicio)
+
+      if (ocError) throw ocError
+
+      const { data: provData, error: provError } = await supabase
+        .from('proveedores')
+        .select('id, nombre_comercial')
+
+      if (provError) throw provError
+
+      const nombreProveedor = new Map<number, string>((provData || []).map(p => [p.id, p.nombre_comercial]))
+      const comprasMes: Record<string, Record<string, number>> = {}
+      const totalPorProveedor = new Map<number, number>()
+      ;(ocData || []).forEach(oc => {
+        const mes = oc.fecha_orden.slice(0, 7)
+        const clave = `p${oc.proveedor_id}`
+        const monto = oc.total || 0
+        comprasMes[mes] = comprasMes[mes] || {}
+        comprasMes[mes][clave] = (comprasMes[mes][clave] || 0) + monto
+        totalPorProveedor.set(oc.proveedor_id, (totalPorProveedor.get(oc.proveedor_id) || 0) + monto)
+      })
+      const proveedoresOrdenados: ProveedorCompras[] = [...totalPorProveedor.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([id], i) => ({
+          key: `p${id}`,
+          nombre: nombreProveedor.get(id) || `Proveedor ${id}`,
+          color: COLORES_PROVEEDOR[i % COLORES_PROVEEDOR.length],
+        }))
+      setComprasPorMes(comprasMes)
+      setProveedoresCompras(proveedoresOrdenados)
+
       // Serie mensual completa (con ceros en los meses sin datos, para que no
       // se corte el eje de tiempo). Se extiende más allá de "hoy" hasta
       // cubrir siempre al menos 13 meses desde el primer mes real — así la
@@ -224,6 +283,23 @@ export default function ReportesPage() {
   const datosFiltrados = useMemo(() => {
     return datos.slice(inicio, inicio + ventana)
   }, [datos, inicio, ventana])
+
+  // Compras mensuales por proveedor, para la misma ventana de meses.
+  const datosCompras = useMemo<FilaCompras[]>(() => {
+    return datosFiltrados.map(d => {
+      const porProveedor = comprasPorMes[d.mes] || {}
+      const totalMes = Object.values(porProveedor).reduce((a, n) => a + n, 0)
+      return { mes: d.mes, label: d.label, labelCorto: d.labelCorto, ...porProveedor, totalMes }
+    })
+  }, [datosFiltrados, comprasPorMes])
+
+  // Total de cada proveedor dentro de la ventana visible (se muestra en la leyenda).
+  const totalVentanaPorProveedor = useMemo(() => {
+    return proveedoresCompras.map(p => ({
+      ...p,
+      total: datosCompras.reduce((a, d) => a + (Number(d[p.key]) || 0), 0),
+    }))
+  }, [proveedoresCompras, datosCompras])
 
   const puedeRetroceder = inicio > 0
   const puedeAvanzar = inicio < inicioMax
@@ -464,6 +540,84 @@ export default function ReportesPage() {
               Cada columna es el total del mes, dividido por tramos según el día de la venta. El Punto de equilibrio se calcula mes a mes con los gastos fijos y el margen reales de ese mismo mes
               (misma lógica que el Dashboard). Los meses sin margen positivo no muestran línea.
             </p>
+          </div>
+
+          {/* Compras mensuales por proveedor */}
+          <div className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+            <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
+              <ShoppingCart className="w-4 h-4 text-gray-400" />
+              Compras mensuales por proveedor
+            </h2>
+            {proveedoresCompras.length === 0 ? (
+              <p className="text-sm text-gray-400 py-6 text-center">Todavía no hay órdenes de compra confirmadas.</p>
+            ) : (
+              <>
+                <ResponsiveContainer width="100%" height={altoGrafico}>
+                  <BarChart
+                    data={datosCompras}
+                    margin={margenGrafico}
+                    barGap={esMovil ? 1 : 2}
+                    barCategoryGap={esMovil ? '12%' : '10%'}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis
+                      dataKey={esMovil ? 'labelCorto' : 'label'}
+                      tick={{ fontSize: esMovil ? 10 : 11 }}
+                      interval={0}
+                      angle={esMovil ? 0 : -35}
+                      textAnchor={esMovil ? 'middle' : 'end'}
+                      height={esMovil ? 28 : 60}
+                    />
+                    <YAxis tickFormatter={fmtEje} tick={{ fontSize: esMovil ? 10 : 11 }} width={esMovil ? 40 : 60} />
+                    <Tooltip
+                      content={({ active, payload, label }: any) => {
+                        if (!active || !payload || payload.length === 0) return null
+                        const fila = payload[0].payload as FilaCompras
+                        const lineas = [...payload]
+                          .filter((p: any) => Number(p.value) > 0)
+                          .sort((a: any, b: any) => Number(b.value) - Number(a.value))
+                        return (
+                          <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b]">
+                            <p className="font-semibold mb-1">{label}</p>
+                            {lineas.length === 0 && <p className="text-gray-400">Sin compras</p>}
+                            {lineas.map((p: any) => (
+                              <p key={p.dataKey}><span style={{ color: p.fill }}>■</span> {p.name}: {fmt(Number(p.value))}</p>
+                            ))}
+                            {lineas.length > 0 && (
+                              <p className="font-semibold mt-1 pt-1 border-t border-gray-100">Total: {fmt(fila.totalMes)}</p>
+                            )}
+                          </div>
+                        )
+                      }}
+                    />
+                    <Legend
+                      content={() => (
+                        <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
+                          {totalVentanaPorProveedor.map(p => (
+                            <span key={p.key} className="flex items-center gap-1.5">
+                              <span className="w-3 h-3 rounded-sm inline-block" style={{ background: p.color }} />
+                              {p.nombre}
+                              <span className="text-gray-400">({fmt(p.total)})</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    />
+                    {/* Una columna por proveedor dentro de cada mes. Sin etiquetas sobre las
+                        columnas (se pisarían): los montos exactos están en el tooltip y el
+                        total de cada proveedor en la leyenda. */}
+                    {proveedoresCompras.map(p => (
+                      <Bar key={p.key} dataKey={p.key} name={p.nombre} fill={p.color} radius={[3, 3, 0, 0]} />
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+                <p className="text-[11px] text-gray-400 mt-2">
+                  Suma el total de cada orden de compra Confirmada (incluye el flete), en el mes de la fecha de la orden.
+                  Los borradores no cuentan. Entre paréntesis, lo comprado a cada proveedor en los meses que muestra el
+                  gráfico. No tiene por qué coincidir con el costo de mercadería de Utilidad mensual, que sale de lo vendido.
+                </p>
+              </>
+            )}
           </div>
         </>
       )}
