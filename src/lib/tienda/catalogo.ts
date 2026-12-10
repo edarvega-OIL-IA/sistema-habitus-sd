@@ -11,7 +11,7 @@ import type { FilaCatalogo } from './catalogoUtil'
 // Solo las columnas que el listado realmente usa: sin descripcion (texto
 // largo que la grilla nunca muestra), peso_kg ni rubro_id.
 const COLUMNAS_LISTADO =
-  'id, nombre, nombre_base, rubro, marca_id, marca, sabor, atributo_valor, precio, precio_original, en_oferta, stock, imagen_url'
+  'id, nombre, nombre_base, rubro, marca_id, marca, sabor, atributo_valor, precio, precio_original, en_oferta, stock, imagen_url, es_combo, rubros_incluidos, marcas_incluidas, combo_items'
 
 // Supabase corta cada consulta en 1.000 filas sin avisar: se pagina con un
 // orden estable para no perder artículos si el catálogo crece.

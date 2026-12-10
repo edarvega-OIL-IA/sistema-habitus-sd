@@ -43,6 +43,8 @@ interface ArticuloCatalogo {
   sabor: string | null
   stock: number
   imagen_url: string | null
+  es_combo: boolean | null
+  combo_items: { cantidad: number; nombre: string }[] | null
 }
 
 export const revalidate = 3600
@@ -306,6 +308,17 @@ export default async function DetalleProductoPage({ params }: { params: Promise<
                     )
                   })}
                 </div>
+              </div>
+            )}
+
+            {producto.es_combo && producto.combo_items && producto.combo_items.length > 0 && (
+              <div className="mt-4 rounded-lg border border-border-gray bg-surface-subtle px-3 py-2.5">
+                <p className="text-xs font-semibold text-charcoal uppercase tracking-wide mb-1">Este combo incluye</p>
+                <ul className="text-sm text-medium-gray space-y-0.5">
+                  {producto.combo_items.map((it, i) => (
+                    <li key={i}>{it.cantidad} × {it.nombre}</li>
+                  ))}
+                </ul>
               </div>
             )}
 

@@ -7,6 +7,7 @@ import { ARTICULO_ENVIO_ID, CORREO_ARGENTINO_CAJA_ESTANDAR, REMITENTE_MICORREO }
 import { importarEnvio, PROVINCIAS_MICORREO } from '@/lib/correoargentino/micorreo'
 import { calcularPesoCarritoGramos } from '@/lib/correoargentino/pesoCarrito'
 import { revalidarTiendaServidor } from '@/lib/tienda/revalidarTiendaServidor'
+import { verificarStockCarrito } from '@/lib/tienda/stockCarrito'
 
 const PROVINCIA_CODIGO_MAP = new Map(PROVINCIAS_MICORREO.map(p => [p.nombre, p.codigo]))
 
@@ -138,14 +139,14 @@ async function procesarNotificacion(request: NextRequest) {
     // nunca acá.
     const items: any[] = pedido.items
     const articuloIds = items.map(i => i.articulo_id)
-    const { data: stockData } = await admin
-      .from('articulo_stock')
-      .select('articulo_id, stock_actual')
-      .eq('sucursal_id', pedido.sucursal_id)
-      .in('articulo_id', articuloIds)
-    const stockMap = new Map((stockData || []).map((s: any) => [s.articulo_id, s.stock_actual]))
-
-    const sinStock = items.some(i => (stockMap.get(i.articulo_id) ?? 0) < i.cantidad)
+    // Los combos consumen sus componentes y la demanda se suma entre líneas
+    // (ver lib/tienda/stockCarrito.ts).
+    const faltantesStock = await verificarStockCarrito(
+      admin,
+      pedido.sucursal_id,
+      items.map(i => ({ articuloId: i.articulo_id, cantidad: i.cantidad }))
+    )
+    const sinStock = faltantesStock.size > 0
     if (sinStock) {
       await admin
         .from('pedidos_web')

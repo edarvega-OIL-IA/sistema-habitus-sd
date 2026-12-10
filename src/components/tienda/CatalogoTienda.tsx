@@ -36,6 +36,7 @@ import {
 // rubro real "Energía"; las de "Envíos a toda Argentina" quedan pendientes
 // hasta que se implemente la fase de envíos a domicilio.
 const CATEGORIAS_BANNER = [
+  { rubro: 'Combos', imagen: '/categorias/combos.png' },
   { rubro: 'Proteínas', imagen: '/categorias/proteinas.png' },
   { rubro: 'Creatinas', imagen: '/categorias/creatinas.png' },
   { rubro: 'Pre-entrenamiento', imagen: '/categorias/pre-entreno.png' },
@@ -145,11 +146,20 @@ export default function CatalogoTienda({ grupos, rubros, marcas }: Props) {
 
   const gruposFiltrados = useMemo(() => {
     const filtrados = grupos.filter(g => {
-      if (rubrosSeleccionados.length > 0 && (!g.rubro || !rubrosSeleccionados.includes(g.rubro))) return false
-      if (marcasSeleccionadas.length > 0 && (!g.marca || !marcasSeleccionadas.includes(g.marca))) return false
+      // Un combo también aparece al filtrar cualquier rubro o marca de los artículos que incluye
+      if (rubrosSeleccionados.length > 0) {
+        const coincide = (!!g.rubro && rubrosSeleccionados.includes(g.rubro)) ||
+          g.rubrosIncluidos.some(r => rubrosSeleccionados.includes(r))
+        if (!coincide) return false
+      }
+      if (marcasSeleccionadas.length > 0) {
+        const coincide = (!!g.marca && marcasSeleccionadas.includes(g.marca)) ||
+          g.marcasIncluidas.some(m => marcasSeleccionadas.includes(m))
+        if (!coincide) return false
+      }
       if (soloConStock && !hayStock(g)) return false
       if (busqueda) {
-        const texto = normalizar(`${g.titulo} ${g.marca || ''} ${g.rubro || ''}`)
+        const texto = normalizar(`${g.titulo} ${g.marca || ''} ${g.rubro || ''} ${g.items.map(i => i.nombre).join(' ')}`)
         if (!coincideBusqueda(texto, busqueda)) return false
       }
       return true
@@ -162,16 +172,24 @@ export default function CatalogoTienda({ grupos, rubros, marcas }: Props) {
     // se respeta tal cual.
     const ordenExplicito = filtros.orden && filtros.orden !== 'relevancia'
 
+    // Los combos CON stock van siempre primero, aun con un orden elegido (el orden
+    // se aplica dentro de cada grupo). Los combos sin stock van al final, con el
+    // resto de los productos sin stock. El sort es estable: conserva el orden previo.
+    const combosPrimero = (lista: GrupoProducto[]) => [
+      ...lista.filter(g => g.esCombo && hayStock(g)),
+      ...lista.filter(g => !(g.esCombo && hayStock(g))),
+    ]
+
     if (!ordenExplicito) {
       if (ordenAleatorio) {
         const posicion = new Map(ordenAleatorio.map((key, i) => [key, i]))
-        return [...filtrados].sort((a, b) => (posicion.get(a.key) ?? 0) - (posicion.get(b.key) ?? 0))
+        return combosPrimero([...filtrados].sort((a, b) => (posicion.get(a.key) ?? 0) - (posicion.get(b.key) ?? 0)))
       }
       // Antes de mezclar (HTML del servidor): con stock primero, alfabético.
-      return [...filtrados.filter(hayStock), ...filtrados.filter(g => !hayStock(g))]
+      return combosPrimero([...filtrados.filter(hayStock), ...filtrados.filter(g => !hayStock(g))])
     }
 
-    return [...filtrados].sort((a, b) => {
+    return combosPrimero([...filtrados].sort((a, b) => {
       const stockA = hayStock(a) ? 1 : 0
       const stockB = hayStock(b) ? 1 : 0
 
@@ -189,7 +207,7 @@ export default function CatalogoTienda({ grupos, rubros, marcas }: Props) {
         // 'nombre_asc'
         return a.titulo.localeCompare(b.titulo)
       }
-    })
+    }))
     // rubrosSeleccionados / marcasSeleccionadas salen de filtros.rubro / filtros.marca
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grupos, filtros, ordenAleatorio])
@@ -244,6 +262,8 @@ export default function CatalogoTienda({ grupos, rubros, marcas }: Props) {
                   marca={g.marca}
                   rubro={g.rubro}
                   variantes={g.variantes}
+                  esCombo={g.esCombo}
+                  items={g.items}
                 />
               ))}
             </div>

@@ -23,11 +23,14 @@ interface Props {
   marca: string | null
   rubro: string | null
   variantes: Variante[]
+  // Combos: contenido fijo, se muestra como "Incluye: ..."
+  esCombo?: boolean
+  items?: { cantidad: number; nombre: string }[]
 }
 
 const fmt = (n: number) => '$' + n.toLocaleString('es-AR', { minimumFractionDigits: 2 })
 
-export default function ProductoCard({ titulo, marca, rubro, variantes }: Props) {
+export default function ProductoCard({ titulo, marca, rubro, variantes, esCombo = false, items = [] }: Props) {
   // Por defecto, la primera variante con stock — si ninguna tiene, la primera nomás
   const inicial = variantes.find(v => v.stock > 0) ?? variantes[0]
   const [seleccionadaId, setSeleccionadaId] = useState(inicial.id)
@@ -84,12 +87,24 @@ export default function ProductoCard({ titulo, marca, rubro, variantes }: Props)
             SIN STOCK
           </span>
         )}
+        {esCombo && (
+          <span className="absolute top-2 right-2 bg-charcoal text-white text-xs font-semibold px-2 py-0.5 rounded-full">
+            COMBO
+          </span>
+        )}
       </Link>
       <div className="p-3 flex flex-col flex-1">
         {marca && <p className="text-xs text-medium-gray uppercase tracking-wide">{marca}</p>}
         <Link href={`/tienda/producto/${armarSlugProducto(seleccionada.id, titulo)}`} className="text-sm font-medium text-charcoal leading-snug mt-0.5 line-clamp-2 hover:text-offer-teal transition-colors">
           {titulo}
         </Link>
+
+        {esCombo && items.length > 0 && (
+          <p className="text-xs text-medium-gray mt-1 line-clamp-3">
+            <span className="font-medium text-charcoal">Incluye: </span>
+            {items.map(i => `${i.cantidad} × ${i.nombre}`).join(' + ')}
+          </p>
+        )}
 
         {tieneVariantes ? (
           <div role="radiogroup" aria-label="Variantes disponibles" className="flex flex-wrap gap-1 mt-2">

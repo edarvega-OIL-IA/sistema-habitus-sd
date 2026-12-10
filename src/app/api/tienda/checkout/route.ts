@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { MINIMOS_POR_RUBRO } from '@/lib/tienda/config'
 import { matchOCrearClienteWeb } from '@/lib/tienda/clientes'
+import { verificarStockCarrito } from '@/lib/tienda/stockCarrito'
 import { cotizarEnvio } from '@/lib/correoargentino/micorreo'
 import { calcularPesoCarritoGramos } from '@/lib/correoargentino/pesoCarrito'
 import { obtenerRecargoEnvio, aplicarRecargo } from '@/lib/correoargentino/recargo'
@@ -127,14 +128,9 @@ export async function POST(request: NextRequest) {
     const { data: marcas } = await admin.from('marcas').select('id, nombre')
     const marcasMap = new Map((marcas || []).map((m: any) => [m.id, m.nombre]))
 
-    const { data: stockData, error: stockError } = await admin
-      .from('articulo_stock')
-      .select('articulo_id, stock_actual')
-      .eq('sucursal_id', SUCURSAL_ID)
-      .in('articulo_id', articuloIds)
-
-    if (stockError) throw new Error('Error al leer stock: ' + stockError.message)
-    const stockMap = new Map((stockData || []).map((s: any) => [s.articulo_id, s.stock_actual]))
+    // Stock real: los combos consumen sus componentes y la demanda se suma entre
+    // todas las líneas del carrito (ver lib/tienda/stockCarrito.ts).
+    const faltantesStock = await verificarStockCarrito(admin, SUCURSAL_ID, items)
 
     const articulosMap = new Map((articulos || []).map((a: any) => [a.id, a]))
 
@@ -153,9 +149,13 @@ export async function POST(request: NextRequest) {
         errores.push(`${nombreArticulo} ya no está disponible`)
         continue
       }
-      const stockReal = stockMap.get(item.articuloId) ?? 0
-      if (stockReal < item.cantidad) {
-        errores.push(`${nombreArticulo}: solo quedan ${stockReal} unidades`)
+      const falta = faltantesStock.get(item.articuloId)
+      if (falta) {
+        errores.push(
+          falta.limitante
+            ? `${nombreArticulo}: solo quedan ${falta.disponibles} (limita: ${falta.limitante})`
+            : `${nombreArticulo}: solo quedan ${falta.disponibles} unidades`
+        )
         continue
       }
       const precio = art.precio_oferta_web ?? art.precio_web ?? art.precio_local

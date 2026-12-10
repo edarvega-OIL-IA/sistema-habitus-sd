@@ -23,6 +23,17 @@ export interface FilaCatalogo extends VarianteCatalogo {
   rubro: string | null
   marca_id: number | null
   marca: string | null
+  // Solo los combos traen datos acá (columnas de la vista articulos_catalogo_web)
+  es_combo?: boolean | null
+  rubros_incluidos?: string[] | null
+  marcas_incluidas?: string[] | null
+  combo_items?: ItemCombo[] | null
+}
+
+// Una línea del contenido de un combo: "2 × Creatina Micronizada - 200 gr - Neutro - One Fit"
+export interface ItemCombo {
+  cantidad: number
+  nombre: string
 }
 
 export interface GrupoProducto {
@@ -31,6 +42,11 @@ export interface GrupoProducto {
   marca: string | null
   rubro: string | null
   variantes: VarianteCatalogo[]
+  // Combos: contenido fijo; el combo aparece al filtrar cualquier rubro/marca de sus componentes
+  esCombo: boolean
+  items: ItemCombo[]
+  rubrosIncluidos: string[]
+  marcasIncluidas: string[]
 }
 
 // Mismo criterio de búsqueda que el resto del sistema: tokenizada, sin
@@ -102,6 +118,10 @@ export function agrupar(filas: FilaCatalogo[]): GrupoProducto[] {
         marca: a.marca,
         rubro: a.rubro,
         variantes: [variante],
+        esCombo: !!a.es_combo,
+        items: a.combo_items || [],
+        rubrosIncluidos: a.rubros_incluidos || [],
+        marcasIncluidas: a.marcas_incluidas || [],
       })
     }
   }
