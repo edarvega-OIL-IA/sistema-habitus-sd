@@ -66,6 +66,7 @@ export function generateStaticParams() {
 const COLUMNAS_FICHA = '*'
 
 const fmt = (n: number) => '$' + n.toLocaleString('es-AR', { minimumFractionDigits: 2 })
+const fmtEntero = (n: number) => '$' + n.toLocaleString('es-AR', { maximumFractionDigits: 0 })
 
 // Texto a mostrar por variante: prioriza el sabor (sabor_id) y, si no tiene,
 // cae al atributo genérico (atributo_valor — hoy se usa para color en
@@ -331,7 +332,9 @@ export default async function DetalleProductoPage({ params }: { params: Promise<
                 <p className="text-2xl font-bold text-offer-teal">{fmt(producto.precio)}</p>
                 <p className="text-base text-medium-gray line-through">{fmt(producto.precio_original)}</p>
                 <span className="text-sm font-semibold text-offer-teal">
-                  -{Math.round((1 - producto.precio / producto.precio_original) * 100)}%
+                  {producto.es_combo
+                    ? `Ahorro ${fmtEntero(producto.precio_original - producto.precio)}`
+                    : `-${Math.round((1 - producto.precio / producto.precio_original) * 100)}%`}
                 </span>
               </div>
             ) : (

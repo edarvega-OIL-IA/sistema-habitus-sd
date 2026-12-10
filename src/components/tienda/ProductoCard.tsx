@@ -29,6 +29,7 @@ interface Props {
 }
 
 const fmt = (n: number) => '$' + n.toLocaleString('es-AR', { minimumFractionDigits: 2 })
+const fmtEntero = (n: number) => '$' + n.toLocaleString('es-AR', { maximumFractionDigits: 0 })
 
 export default function ProductoCard({ titulo, marca, rubro, variantes, esCombo = false, items = [] }: Props) {
   // Por defecto, la primera variante con stock — si ninguna tiene, la primera nomás
@@ -77,19 +78,14 @@ export default function ProductoCard({ titulo, marca, rubro, variantes, esCombo 
         ) : (
           <Package className="w-10 h-10 text-gray-300" />
         )}
-        {enOferta && !sinStock && (
+        {(enOferta || esCombo) && !sinStock && (
           <span className="absolute top-2 left-2 bg-offer-teal text-white text-xs font-semibold px-2 py-0.5 rounded-full">
-            OFERTA
+            {esCombo ? 'COMBO' : 'OFERTA'}
           </span>
         )}
         {sinStock && (
           <span className="absolute top-2 left-2 bg-gray-500 text-white text-xs font-semibold px-2 py-0.5 rounded-full">
             SIN STOCK
-          </span>
-        )}
-        {esCombo && (
-          <span className="absolute top-2 right-2 bg-charcoal text-white text-xs font-semibold px-2 py-0.5 rounded-full">
-            COMBO
           </span>
         )}
       </Link>
@@ -142,7 +138,9 @@ export default function ProductoCard({ titulo, marca, rubro, variantes, esCombo 
               <p className="text-base font-bold text-offer-teal">{fmt(seleccionada.precio)}</p>
               <p className="text-xs text-medium-gray line-through">{fmt(seleccionada.precio_original)}</p>
               <span className="text-xs font-semibold text-offer-teal">
-                -{Math.round((1 - seleccionada.precio / seleccionada.precio_original) * 100)}%
+                {esCombo
+                  ? `Ahorro ${fmtEntero(seleccionada.precio_original - seleccionada.precio)}`
+                  : `-${Math.round((1 - seleccionada.precio / seleccionada.precio_original) * 100)}%`}
               </span>
             </div>
           ) : (
