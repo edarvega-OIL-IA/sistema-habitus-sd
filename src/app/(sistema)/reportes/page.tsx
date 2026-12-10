@@ -138,8 +138,8 @@ export default function ReportesPage() {
   const [ventanaInicio, setVentanaInicio] = useState<number | null>(null)
   const [mesActualIdx, setMesActualIdx] = useState(0)
   const [esMovil, setEsMovil] = useState(false)
-  // Gráficos abiertos (se pueden ver varios a la vez para compararlos), el último
-  // elegido primero (arriba). Arranca con Utilidad mensual.
+  // Gráfico abierto: se ve uno solo a la vez (la lista queda con un único id).
+  // Arranca con Utilidad mensual.
   const [abiertos, setAbiertos] = useState<string[]>(['utilidad'])
   // Compras: monto por mes ('YYYY-MM') y por proveedor ('p<id>'), y la lista de proveedores
   const [comprasPorMes, setComprasPorMes] = useState<Record<string, Record<string, number>>>({})
@@ -196,7 +196,7 @@ export default function ReportesPage() {
   }
 
   function alternarGrafico(id: string) {
-    setAbiertos(prev => prev.includes(id) ? prev.filter(x => x !== id) : [id, ...prev])
+    setAbiertos([id])
   }
 
   function partirEnLotes<T>(arr: T[], tam: number): T[][] {
@@ -679,7 +679,7 @@ export default function ReportesPage() {
             al momento del backfill, no el costo real de esa fecha). Desde el 30/07 el costo por venta es exacto.
           </p>
 
-          {/* Tarjetas: una por gráfico. Al tocarla se muestra/oculta su gráfico más abajo. */}
+          {/* Tarjetas: una por gráfico. Al tocarla se muestra su gráfico más abajo (uno solo a la vez). */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {GRAFICOS.map(g => {
               const activo = abiertos.includes(g.id)
@@ -706,7 +706,7 @@ export default function ReportesPage() {
 
           {abiertos.length === 0 && (
             <div className="bg-white rounded-lg border border-gray-200 p-6 text-center text-sm text-gray-400">
-              Elegí una o más tarjetas para ver los gráficos.
+              Elegí una tarjeta para ver su gráfico.
             </div>
           )}
 
