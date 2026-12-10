@@ -6,7 +6,7 @@ import {
   BarChart, Bar, ComposedChart, LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, LabelList, ReferenceLine,
 } from 'recharts'
-import { TrendingUp, Percent, Calendar, ShoppingCart, Wallet, Layers, Tag } from 'lucide-react'
+import { TrendingUp, Percent, Calendar, ShoppingCart, Wallet, Layers, Tag, BarChart3, Store, CalendarDays, Receipt } from 'lucide-react'
 import { ARTICULO_ENVIO_ID } from '@/lib/config'
 
 interface MesData {
@@ -55,6 +55,10 @@ interface MedioGrafico {
 
 interface DetalleMedio { ventas: number; costo: number; comision: number }
 interface DetalleRubro { ventas: number; costo: number }
+interface DetalleCanal { ventas: number; cant: number }
+interface CanalMes { local: DetalleCanal; web: DetalleCanal }
+// Celda del gráfico por día de la semana: clave `<día 0-6 (0 = lunes)>-<turno>`.
+type Turno = 'manana' | 'tarde' | 'web' | 'otro'
 
 // Fila de un gráfico con una columna por serie (clave dinámica) + datos del mes.
 interface FilaSerie {
@@ -95,6 +99,20 @@ const IVA_COMPRAS = 1.21
 const MAX_RUBROS = 6
 const MAX_ARTICULOS_COSTO = 6
 
+// Categorías dibujadas en Ventas por rubro/marca (las de mayor venta; el resto va a "Otros").
+const MAX_CATEGORIAS = 8
+const COLOR_OTROS = '#9CA3AF'
+const COLOR_LOCAL = '#00a19a'
+const COLOR_WEB = '#2563EB'
+const NOMBRES_DIA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
+// Turnos del gráfico por día de la semana (mismos colores y nombres que el Dashboard).
+const TURNOS: { id: Turno; nombre: string; color: string }[] = [
+  { id: 'manana', nombre: 'Turno mañana', color: '#7fd4cf' },
+  { id: 'tarde', nombre: 'Turno tarde', color: '#00a19a' },
+  { id: 'web', nombre: 'Web', color: '#00615d' },
+  { id: 'otro', nombre: 'Otro turno', color: COLOR_OTROS },
+]
+
 // Un color por proveedor (de mayor a menor compra); si hubiera más de 8 se repiten.
 const COLORES_PROVEEDOR = ['#00a19a', '#3c3c3b', '#D97706', '#2563EB', '#7C3AED', '#DB2777', '#65A30D', '#0891B2']
 
@@ -107,6 +125,10 @@ const GRAFICOS = [
   { id: 'ganancia', titulo: 'Ganancia real por medio de pago', descripcion: 'Lo que te queda de cada medio de pago, descontados costo y comisiones.', icono: Wallet },
   { id: 'margen', titulo: 'Margen por rubro', descripcion: 'Utilidad bruta en % por rubro, mes a mes.', icono: Layers },
   { id: 'costos', titulo: 'Evolución del costo', descripcion: 'Cómo cambió lo que pagás por tus productos en cada compra.', icono: Tag },
+  { id: 'categorias', titulo: 'Ventas por rubro o marca', descripcion: 'Qué categorías crecen y cuáles caen, apiladas mes a mes.', icono: BarChart3 },
+  { id: 'canal', titulo: 'Local contra tienda web', descripcion: 'Cuánto aporta cada canal por mes y si la web despega.', icono: Store },
+  { id: 'semana', titulo: 'Ventas por día y turno', descripcion: 'Promedio vendido cada día de la semana, por turno.', icono: CalendarDays },
+  { id: 'ticket', titulo: 'Ticket promedio', descripcion: 'Cantidad de ventas y ticket promedio por mes.', icono: Receipt },
 ]
 
 const NOMBRES_MES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
@@ -154,6 +176,15 @@ export default function ReportesPage() {
   const [costosPorArticulo, setCostosPorArticulo] = useState<Record<number, Record<string, number>>>({})
   const [articulosCompra, setArticulosCompra] = useState<{ id: number; nombre: string }[]>([])
   const [seleccionCosto, setSeleccionCosto] = useState<number[]>([])
+  // Ventas por rubro o marca: mes -> 'k<id>' -> ventas/costo (marcas); rubros ya están en rubroMes
+  const [marcaMes, setMarcaMes] = useState<Record<string, Record<string, DetalleRubro>>>({})
+  const [nombresMarca, setNombresMarca] = useState<Record<string, string>>({})
+  const [agrupacion, setAgrupacion] = useState<'rubro' | 'marca'>('rubro')
+  // Local contra web, por mes
+  const [canalMes, setCanalMes] = useState<Record<string, CanalMes>>({})
+  // Día de la semana x turno: mes -> '<día>-<turno>' -> ventas/cantidad; y días con ventas por mes y día
+  const [semanaMes, setSemanaMes] = useState<Record<string, Record<string, DetalleCanal>>>({})
+  const [diasConVentas, setDiasConVentas] = useState<Record<string, Record<number, number>>>({})
 
   // Celular = ancho < 640px (breakpoint `sm` de Tailwind). En celular los
   // gráficos muestran menos meses, etiquetas compactas y sin rotar, para que
@@ -237,14 +268,23 @@ export default function ReportesPage() {
       // Artículos (rubro y nombre), rubros y medios de pago — para los gráficos de
       // margen por rubro, ganancia por medio de pago y evolución del costo.
       const articulosRows = await traerTodo((d, h) =>
-        supabase.from('articulos').select('id, nombre, rubro_id').order('id').range(d, h))
+        supabase.from('articulos').select('id, nombre, rubro_id, marca_id').order('id').range(d, h))
       const { data: rubrosRows, error: rubrosError } = await supabase.from('rubros').select('id, nombre')
       if (rubrosError) throw rubrosError
       const { data: mediosRows, error: mediosError } = await supabase.from('medios_pago').select('id, nombre')
       if (mediosError) throw mediosError
+      const { data: marcasRows, error: marcasError } = await supabase.from('marcas').select('id, nombre')
+      if (marcasError) throw marcasError
+      // Turno de cada caja (para separar mañana / tarde; las ventas sin caja son de la web)
+      const cierresRows = await traerTodo((d, h) =>
+        supabase.from('cierres_turno').select('id, turno_id').order('id').range(d, h))
+      const turnoDeCierre = new Map<number, number>(cierresRows.map(c => [c.id, c.turno_id]))
 
       const rubroDeArticulo = new Map<number, number | null>(articulosRows.map(a => [a.id, a.rubro_id]))
+      const marcaDeArticulo = new Map<number, number | null>(articulosRows.map(a => [a.id, a.marca_id]))
       const nombreArticulo = new Map<number, string>(articulosRows.map(a => [a.id, a.nombre]))
+      const nombresMarcaMap: Record<string, string> = { k0: 'Sin marca' }
+      ;(marcasRows || []).forEach(m => { nombresMarcaMap[`k${m.id}`] = m.nombre })
       const nombresRubroMap: Record<string, string> = { r0: 'Sin rubro' }
       ;(rubrosRows || []).forEach(r => { nombresRubroMap[`r${r.id}`] = r.nombre })
       const nombreMedio = new Map<number, string>((mediosRows || []).map(m => [m.id, m.nombre]))
@@ -253,7 +293,7 @@ export default function ReportesPage() {
       const ventasRes = await traerTodo((d, h) =>
         supabase
           .from('ventas')
-          .select('id, total, subtotal, fecha_utc')
+          .select('id, total, subtotal, fecha_utc, cierre_turno_id')
           .eq('sucursal_id', 1)
           .neq('estado_venta_id', 3)
           .gte('fecha_utc', mesInicio)
@@ -267,6 +307,9 @@ export default function ReportesPage() {
       const ventaFactor = new Map<number, number>()
       const ventasPorMes = new Map<string, number>()
       const ventasTramoPorMes = new Map<string, [number, number, number]>()
+      const canalMesAcum: Record<string, CanalMes> = {}
+      const semanaMesAcum: Record<string, Record<string, DetalleCanal>> = {}
+      const fechasPorDia = new Map<string, Set<string>>() // 'mes|día' -> fechas con ventas
       ventasRes.forEach(v => {
         const mes = v.fecha_utc.slice(0, 7)
         ventaMesMap.set(v.id, mes)
@@ -277,12 +320,42 @@ export default function ReportesPage() {
         const acum = ventasTramoPorMes.get(mes) || [0, 0, 0]
         acum[tramo] += v.total
         ventasTramoPorMes.set(mes, acum)
+
+        // Canal y turno: sin caja (cierre_turno_id vacío) = venta de la tienda web, igual
+        // que en el Dashboard; con caja, el turno de esa caja (1 mañana, 2 tarde).
+        const esWeb = v.cierre_turno_id == null
+        const turnoId = esWeb ? null : turnoDeCierre.get(v.cierre_turno_id)
+        const turno: Turno = esWeb ? 'web' : turnoId === 1 ? 'manana' : turnoId === 2 ? 'tarde' : 'otro'
+        const canal = canalMesAcum[mes] || { local: { ventas: 0, cant: 0 }, web: { ventas: 0, cant: 0 } }
+        const destino = esWeb ? canal.web : canal.local
+        destino.ventas += v.total
+        destino.cant += 1
+        canalMesAcum[mes] = canal
+
+        const [yy, mm, dd] = v.fecha_utc.slice(0, 10).split('-').map(Number)
+        const diaSemana = (new Date(yy, mm - 1, dd).getDay() + 6) % 7 // 0 = lunes
+        const celdas = semanaMesAcum[mes] = semanaMesAcum[mes] || {}
+        const celda = celdas[`${diaSemana}-${turno}`] || { ventas: 0, cant: 0 }
+        celda.ventas += v.total
+        celda.cant += 1
+        celdas[`${diaSemana}-${turno}`] = celda
+        const claveDia = `${mes}|${diaSemana}`
+        const fechas = fechasPorDia.get(claveDia) || new Set<string>()
+        fechas.add(v.fecha_utc.slice(0, 10))
+        fechasPorDia.set(claveDia, fechas)
+      })
+      const diasConVentasAcum: Record<string, Record<number, number>> = {}
+      fechasPorDia.forEach((fechas, clave) => {
+        const [mes, dia] = clave.split('|')
+        diasConVentasAcum[mes] = diasConVentasAcum[mes] || {}
+        diasConVentasAcum[mes][Number(dia)] = fechas.size
       })
 
       const ventaIds = ventasRes.map(v => v.id)
       const costoPorMes = new Map<string, number>()
       const costoPorVenta = new Map<number, number>()
       const rubroMesAcum: Record<string, Record<string, DetalleRubro>> = {}
+      const marcaMesAcum: Record<string, Record<string, DetalleRubro>> = {}
 
       for (const lote of partirEnLotes(ventaIds, 300)) {
         const itemsData = await traerTodo((d, h) =>
@@ -309,6 +382,13 @@ export default function ReportesPage() {
           acc.ventas += ingreso
           acc.costo += costo
           rubroMesAcum[mes][clave] = acc
+
+          const claveMarca = `k${marcaDeArticulo.get(i.articulo_id) ?? 0}`
+          marcaMesAcum[mes] = marcaMesAcum[mes] || {}
+          const accM = marcaMesAcum[mes][claveMarca] || { ventas: 0, costo: 0 }
+          accM.ventas += ingreso
+          accM.costo += costo
+          marcaMesAcum[mes][claveMarca] = accM
         })
       }
 
@@ -361,6 +441,11 @@ export default function ReportesPage() {
       setMediosGrafico(mediosOrdenados)
       setRubroMes(rubroMesAcum)
       setNombresRubro(nombresRubroMap)
+      setMarcaMes(marcaMesAcum)
+      setNombresMarca(nombresMarcaMap)
+      setCanalMes(canalMesAcum)
+      setSemanaMes(semanaMesAcum)
+      setDiasConVentas(diasConVentasAcum)
 
       // Movimientos (Egresos) del rango, para costos fijos reales por mes —
       // misma exclusión que en Dashboard: Compras Mercadería y Retiro de caja
@@ -611,6 +696,147 @@ export default function ReportesPage() {
   function quitarProductoCosto(id: number) {
     setSeleccionCosto(prev => prev.filter(x => x !== id))
   }
+
+  // Ventas por rubro o marca, apiladas por mes (las MAX_CATEGORIAS mayores + "Otros").
+  const { datosCategorias, categoriasTop, hayOtros, subas, bajas, mesesComparados } = useMemo(() => {
+    const fuente = agrupacion === 'rubro' ? rubroMes : marcaMes
+    const nombres = agrupacion === 'rubro' ? nombresRubro : nombresMarca
+    const totales = new Map<string, number>()
+    datosFiltrados.forEach(d => {
+      Object.entries(fuente[d.mes] || {}).forEach(([k, x]) => totales.set(k, (totales.get(k) || 0) + x.ventas))
+    })
+    const ordenadas = [...totales.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])
+    const granTotal = ordenadas.reduce((a, [, v]) => a + v, 0)
+    const top = ordenadas.slice(0, MAX_CATEGORIAS).map(([k, v], i) => ({
+      key: k,
+      nombre: nombres[k] || k,
+      color: COLORES_PROVEEDOR[i % COLORES_PROVEEDOR.length],
+      total: v,
+      parte: granTotal > 0 ? (v / granTotal) * 100 : 0,
+    }))
+    const clavesTop = new Set(top.map(t => t.key))
+    const filas: FilaSerie[] = datosFiltrados.map(d => {
+      const fila: FilaSerie = { mes: d.mes, label: d.label, labelCorto: d.labelCorto }
+      let total = 0, otros = 0
+      Object.entries(fuente[d.mes] || {}).forEach(([k, x]) => {
+        total += x.ventas
+        if (clavesTop.has(k)) fila[k] = x.ventas
+        else otros += x.ventas
+      })
+      fila.otros = otros
+      fila.totalMes = total
+      return fila
+    })
+    // Mayores subas y bajas entre los dos últimos meses COMPLETOS de la ventana
+    // (el mes en curso se deja afuera porque está a medias).
+    const mesCorriente = datos[mesActualIdx]?.mes
+    const completos = datosFiltrados.filter(d => d.mes !== mesCorriente && Number(filas.find(f => f.mes === d.mes)?.totalMes || 0) > 0)
+    let subasOut: { nombre: string; dif: number; pct: number }[] = []
+    let bajasOut: { nombre: string; dif: number; pct: number }[] = []
+    let comparados: [string, string] | null = null
+    if (completos.length >= 2) {
+      const a = completos[completos.length - 2]
+      const b = completos[completos.length - 1]
+      comparados = [a.label, b.label]
+      const variaciones = ordenadas.map(([k]) => {
+        const va = fuente[a.mes]?.[k]?.ventas || 0
+        const vb = fuente[b.mes]?.[k]?.ventas || 0
+        return { nombre: nombres[k] || k, dif: vb - va, pct: va > 0 ? ((vb - va) / va) * 100 : 0, va }
+      }).filter(x => x.va > 0)
+      subasOut = variaciones.filter(x => x.dif > 0).sort((x, y) => y.dif - x.dif).slice(0, 3)
+      bajasOut = variaciones.filter(x => x.dif < 0).sort((x, y) => x.dif - y.dif).slice(0, 3)
+    }
+    return {
+      datosCategorias: filas,
+      categoriasTop: top,
+      hayOtros: filas.some(f => Number(f.otros) > 0),
+      subas: subasOut,
+      bajas: bajasOut,
+      mesesComparados: comparados,
+    }
+  }, [datosFiltrados, agrupacion, rubroMes, marcaMes, nombresRubro, nombresMarca, datos, mesActualIdx])
+
+  // Local contra web.
+  const datosCanal = useMemo<FilaSerie[]>(() => {
+    return datosFiltrados.map(d => {
+      const c = canalMes[d.mes]
+      const local = c?.local.ventas || 0
+      const web = c?.web.ventas || 0
+      return {
+        mes: d.mes, label: d.label, labelCorto: d.labelCorto,
+        local, web,
+        cantLocal: c?.local.cant || 0,
+        cantWeb: c?.web.cant || 0,
+        pctWeb: local + web > 0 ? (web / (local + web)) * 100 : undefined,
+      }
+    })
+  }, [datosFiltrados, canalMes])
+
+  const resumenCanal = useMemo(() => {
+    let local = 0, web = 0, cantLocal = 0, cantWeb = 0
+    datosFiltrados.forEach(d => {
+      const c = canalMes[d.mes]
+      if (c) { local += c.local.ventas; web += c.web.ventas; cantLocal += c.local.cant; cantWeb += c.web.cant }
+    })
+    return { local, web, cantLocal, cantWeb, pctWeb: local + web > 0 ? (web / (local + web)) * 100 : 0 }
+  }, [datosFiltrados, canalMes])
+
+  // Promedio vendido en cada día de la semana, por turno (suma de la ventana ÷ días con ventas).
+  const datosSemana = useMemo(() => {
+    return NOMBRES_DIA.map((nombre, idx) => {
+      let dias = 0
+      const monto: Record<Turno, number> = { manana: 0, tarde: 0, web: 0, otro: 0 }
+      const cant: Record<Turno, number> = { manana: 0, tarde: 0, web: 0, otro: 0 }
+      datosFiltrados.forEach(d => {
+        dias += diasConVentas[d.mes]?.[idx] || 0
+        TURNOS.forEach(t => {
+          const x = semanaMes[d.mes]?.[`${idx}-${t.id}`]
+          if (x) { monto[t.id] += x.ventas; cant[t.id] += x.cant }
+        })
+      })
+      const ventasTotal = monto.manana + monto.tarde + monto.web + monto.otro
+      const cantTotal = cant.manana + cant.tarde + cant.web + cant.otro
+      return {
+        dia: nombre,
+        diaCorto: nombre.slice(0, 3),
+        dias,
+        manana: dias > 0 ? monto.manana / dias : 0,
+        tarde: dias > 0 ? monto.tarde / dias : 0,
+        web: dias > 0 ? monto.web / dias : 0,
+        otro: dias > 0 ? monto.otro / dias : 0,
+        promedio: dias > 0 ? ventasTotal / dias : 0,
+        ventasTotal,
+        cantTotal,
+        cantPromedio: dias > 0 ? cantTotal / dias : 0,
+      }
+    })
+  }, [datosFiltrados, semanaMes, diasConVentas])
+
+  const turnosVisibles = useMemo(
+    () => TURNOS.filter(t => datosSemana.some(d => Number((d as any)[t.id]) > 0)),
+    [datosSemana]
+  )
+
+  // Ticket promedio y cantidad de ventas por mes.
+  const datosTicket = useMemo<FilaSerie[]>(() => {
+    return datosFiltrados.map(d => {
+      const c = canalMes[d.mes]
+      const cant = (c?.local.cant || 0) + (c?.web.cant || 0)
+      const ventas = (c?.local.ventas || 0) + (c?.web.ventas || 0)
+      return {
+        mes: d.mes, label: d.label, labelCorto: d.labelCorto,
+        cant,
+        ventas,
+        ticket: cant > 0 ? ventas / cant : undefined,
+      }
+    })
+  }, [datosFiltrados, canalMes])
+
+  const resumenTicket = useMemo(() => {
+    const cant = datosTicket.reduce((a, d) => a + Number(d.cant || 0), 0)
+    const ventas = datosTicket.reduce((a, d) => a + Number(d.ventas || 0), 0)
+    return { cant, ventas, ticket: cant > 0 ? ventas / cant : 0 }
+  }, [datosTicket])
 
   const puedeRetroceder = inicio > 0
   const puedeAvanzar = inicio < inicioMax
@@ -1280,6 +1506,369 @@ export default function ReportesPage() {
                     </p>
                   </>
                 )}
+              </>
+            )}
+          </div>
+          )}
+
+          {/* Ventas por rubro o marca */}
+          {abiertos.includes('categorias') && (
+          <div style={{ order: abiertos.indexOf('categorias') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-gray-400" />
+                Ventas por {agrupacion === 'rubro' ? 'rubro' : 'marca'}
+              </h2>
+              <div className="inline-flex rounded border border-gray-300 overflow-hidden text-xs">
+                {(['rubro', 'marca'] as const).map(op => (
+                  <button
+                    key={op}
+                    type="button"
+                    onClick={() => setAgrupacion(op)}
+                    aria-pressed={agrupacion === op}
+                    className={`px-3 py-1.5 ${agrupacion === op ? 'bg-[#00a19a] text-white' : 'bg-white text-[#3c3c3b] hover:bg-gray-50'}`}
+                  >
+                    {op === 'rubro' ? 'Por rubro' : 'Por marca'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {categoriasTop.length === 0 ? (
+              <p className="text-sm text-gray-400 py-6 text-center">No hay ventas en los meses que muestra el gráfico.</p>
+            ) : (
+              <>
+                <ResponsiveContainer width="100%" height={altoGrafico}>
+                  <BarChart data={datosCategorias} margin={margenGrafico}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis
+                      dataKey={esMovil ? 'labelCorto' : 'label'}
+                      tick={{ fontSize: esMovil ? 10 : 11 }}
+                      interval={0}
+                      angle={esMovil ? 0 : -35}
+                      textAnchor={esMovil ? 'middle' : 'end'}
+                      height={esMovil ? 28 : 60}
+                    />
+                    <YAxis tickFormatter={fmtEje} tick={{ fontSize: esMovil ? 10 : 11 }} width={esMovil ? 40 : 60} />
+                    <Tooltip
+                      content={({ active, payload, label }: any) => {
+                        if (!active || !payload || payload.length === 0) return null
+                        const fila = payload[0].payload as FilaSerie
+                        const totalMes = Number(fila.totalMes || 0)
+                        const lineas = [
+                          ...categoriasTop.map(c => ({ nombre: c.nombre, color: c.color, valor: Number(fila[c.key] || 0) })),
+                          { nombre: 'Otros', color: COLOR_OTROS, valor: Number(fila.otros || 0) },
+                        ].filter(l => l.valor > 0).sort((a, b) => b.valor - a.valor)
+                        return (
+                          <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b]">
+                            <p className="font-semibold mb-1">{label}</p>
+                            {lineas.length === 0 && <p className="text-gray-400">Sin ventas</p>}
+                            {lineas.map(l => (
+                              <p key={l.nombre}>
+                                <span style={{ color: l.color }}>■</span> {l.nombre}: <span className="font-medium">{fmt(l.valor)}</span>
+                                <span className="text-gray-400"> · {fmtPct(totalMes > 0 ? (l.valor / totalMes) * 100 : 0)}</span>
+                              </p>
+                            ))}
+                            {lineas.length > 0 && <p className="font-semibold mt-1 pt-1 border-t border-gray-100">Total: {fmt(totalMes)}</p>}
+                          </div>
+                        )
+                      }}
+                    />
+                    <Legend
+                      content={() => (
+                        <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
+                          {categoriasTop.map(c => (
+                            <span key={c.key} className="flex items-center gap-1.5">
+                              <span className="w-3 h-3 rounded-sm inline-block" style={{ background: c.color }} />
+                              {c.nombre}
+                              <span className="text-gray-400">({fmt(c.total)} · {fmtPct(c.parte)})</span>
+                            </span>
+                          ))}
+                          {hayOtros && (
+                            <span className="flex items-center gap-1.5">
+                              <span className="w-3 h-3 rounded-sm inline-block" style={{ background: COLOR_OTROS }} />
+                              Otros
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    />
+                    {categoriasTop.map(c => (
+                      <Bar key={c.key} dataKey={c.key} name={c.nombre} stackId="cat" fill={c.color} />
+                    ))}
+                    <Bar dataKey="otros" name="Otros" stackId="cat" fill={COLOR_OTROS} radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+                {mesesComparados && (subas.length > 0 || bajas.length > 0) && (
+                  <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs text-[#3c3c3b]">
+                    <div>
+                      <p className="font-semibold text-gray-500 mb-1">Más crecieron ({mesesComparados[0]} → {mesesComparados[1]})</p>
+                      {subas.length === 0 && <p className="text-gray-400">Ninguna</p>}
+                      {subas.map(x => (
+                        <p key={x.nombre}>
+                          <span className="text-green-600">▲</span> {x.nombre}: +{fmt(x.dif)} <span className="text-gray-400">({fmtPct(x.pct)})</span>
+                        </p>
+                      ))}
+                    </div>
+                    <div>
+                      <p className="font-semibold text-gray-500 mb-1">Más cayeron</p>
+                      {bajas.length === 0 && <p className="text-gray-400">Ninguna</p>}
+                      {bajas.map(x => (
+                        <p key={x.nombre}>
+                          <span className="text-red-600">▼</span> {x.nombre}: −{fmt(Math.abs(x.dif))} <span className="text-gray-400">({fmtPct(x.pct)})</span>
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <p className="text-[11px] text-gray-400 mt-2">
+                  Lo vendido por {agrupacion === 'rubro' ? 'rubro' : 'marca'} (con el descuento general de cada venta ya aplicado; el envío no
+                  cuenta). Se dibujan las {MAX_CATEGORIAS} que más vendieron en estos meses y el resto va en "Otros". Entre
+                  paréntesis, lo vendido en el período y su parte del total. Las subas y bajas comparan los dos últimos meses
+                  completos (el mes en curso no se usa porque está a medias).
+                </p>
+              </>
+            )}
+          </div>
+          )}
+
+          {/* Local contra tienda web */}
+          {abiertos.includes('canal') && (
+          <div style={{ order: abiertos.indexOf('canal') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+            <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
+              <Store className="w-4 h-4 text-gray-400" />
+              Local contra tienda web
+            </h2>
+            {resumenCanal.local + resumenCanal.web === 0 ? (
+              <p className="text-sm text-gray-400 py-6 text-center">No hay ventas en los meses que muestra el gráfico.</p>
+            ) : (
+              <>
+                <ResponsiveContainer width="100%" height={altoGrafico}>
+                  <ComposedChart data={datosCanal} margin={{ ...margenGrafico, right: esMovil ? 28 : 40 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis
+                      dataKey={esMovil ? 'labelCorto' : 'label'}
+                      tick={{ fontSize: esMovil ? 10 : 11 }}
+                      interval={0}
+                      angle={esMovil ? 0 : -35}
+                      textAnchor={esMovil ? 'middle' : 'end'}
+                      height={esMovil ? 28 : 60}
+                    />
+                    <YAxis yAxisId="izq" tickFormatter={fmtEje} tick={{ fontSize: esMovil ? 10 : 11 }} width={esMovil ? 40 : 60} />
+                    <YAxis
+                      yAxisId="der"
+                      orientation="right"
+                      tickFormatter={(v: any) => `${Math.round(Number(v))}%`}
+                      tick={{ fontSize: esMovil ? 10 : 11, fill: COLOR_WEB }}
+                      width={esMovil ? 34 : 44}
+                      domain={[0, (max: number) => Math.max(5, Math.ceil(max / 5) * 5)]}
+                    />
+                    <Tooltip
+                      content={({ active, payload, label }: any) => {
+                        if (!active || !payload || payload.length === 0) return null
+                        const f = payload[0].payload as FilaSerie
+                        const total = Number(f.local || 0) + Number(f.web || 0)
+                        return (
+                          <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b]">
+                            <p className="font-semibold mb-1">{label}</p>
+                            <p><span style={{ color: COLOR_LOCAL }}>■</span> Local: <span className="font-medium">{fmt(Number(f.local || 0))}</span> <span className="text-gray-400">· {fmtEtiqueta(f.cantLocal)} ventas</span></p>
+                            <p><span style={{ color: COLOR_WEB }}>■</span> Web: <span className="font-medium">{fmt(Number(f.web || 0))}</span> <span className="text-gray-400">· {fmtEtiqueta(f.cantWeb)} ventas</span></p>
+                            <p className="font-semibold mt-1 pt-1 border-t border-gray-100">
+                              Total {fmt(total)}{f.pctWeb !== undefined ? ` · la web es el ${fmtPct(f.pctWeb)}` : ''}
+                            </p>
+                          </div>
+                        )
+                      }}
+                    />
+                    <Legend
+                      content={() => (
+                        <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-3 h-3 rounded-sm inline-block" style={{ background: COLOR_LOCAL }} />
+                            Local <span className="text-gray-400">({fmt(resumenCanal.local)} · {fmtEtiqueta(resumenCanal.cantLocal)} ventas)</span>
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-3 h-3 rounded-sm inline-block" style={{ background: COLOR_WEB }} />
+                            Web <span className="text-gray-400">({fmt(resumenCanal.web)} · {fmtEtiqueta(resumenCanal.cantWeb)} ventas)</span>
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-4 border-t-2 inline-block" style={{ borderColor: '#D97706' }} />
+                            % que representa la web <span className="text-gray-400">({fmtPct(resumenCanal.pctWeb)} en el período)</span>
+                          </span>
+                        </div>
+                      )}
+                    />
+                    <Bar yAxisId="izq" dataKey="local" name="Local" stackId="canal" fill={COLOR_LOCAL} />
+                    <Bar yAxisId="izq" dataKey="web" name="Web" stackId="canal" fill={COLOR_WEB} radius={[3, 3, 0, 0]} />
+                    <Line
+                      yAxisId="der"
+                      type="monotone"
+                      dataKey="pctWeb"
+                      name="% web"
+                      stroke="#D97706"
+                      strokeWidth={2}
+                      dot={{ r: esMovil ? 2 : 3 }}
+                      connectNulls
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+                <p className="text-[11px] text-gray-400 mt-2">
+                  Web = ventas de la tienda online (las que no pasan por una caja del local), igual que en el Dashboard. Local =
+                  todo lo vendido en las cajas. La línea naranja es el porcentaje que representó la web sobre el total de cada mes
+                  (eje de la derecha), para ver si crece aunque las barras azules sean chicas. No incluye ventas mayoristas.
+                </p>
+              </>
+            )}
+          </div>
+          )}
+
+          {/* Ventas por día de la semana y turno */}
+          {abiertos.includes('semana') && (
+          <div style={{ order: abiertos.indexOf('semana') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+            <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
+              <CalendarDays className="w-4 h-4 text-gray-400" />
+              Ventas por día de la semana y turno
+            </h2>
+            {turnosVisibles.length === 0 ? (
+              <p className="text-sm text-gray-400 py-6 text-center">No hay ventas en los meses que muestra el gráfico.</p>
+            ) : (
+              <>
+                <ResponsiveContainer width="100%" height={altoGrafico}>
+                  <BarChart data={datosSemana} margin={margenGrafico}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey={esMovil ? 'diaCorto' : 'dia'} tick={{ fontSize: esMovil ? 10 : 12 }} interval={0} />
+                    <YAxis tickFormatter={fmtEje} tick={{ fontSize: esMovil ? 10 : 11 }} width={esMovil ? 40 : 60} />
+                    <Tooltip
+                      content={({ active, payload, label }: any) => {
+                        if (!active || !payload || payload.length === 0) return null
+                        const f = payload[0].payload as (typeof datosSemana)[number]
+                        return (
+                          <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b]">
+                            <p className="font-semibold mb-1">{label}</p>
+                            {turnosVisibles.map(t => (
+                              <p key={t.id}><span style={{ color: t.color }}>■</span> {t.nombre}: <span className="font-medium">{fmt(Number((f as any)[t.id] || 0))}</span> por día</p>
+                            ))}
+                            <p className="font-semibold mt-1 pt-1 border-t border-gray-100">Promedio: {fmt(f.promedio)} por día</p>
+                            <p className="text-gray-400">
+                              {fmtEtiqueta(f.cantTotal)} ventas en {fmtEtiqueta(f.dias)} {f.dias === 1 ? 'día' : 'días'} ({f.cantPromedio.toLocaleString('es-AR', { maximumFractionDigits: 1 })} por día) · total {fmt(f.ventasTotal)}
+                            </p>
+                          </div>
+                        )
+                      }}
+                    />
+                    <Legend
+                      content={() => (
+                        <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
+                          {turnosVisibles.map(t => (
+                            <span key={t.id} className="flex items-center gap-1.5">
+                              <span className="w-3 h-3 rounded-sm inline-block" style={{ background: t.color }} />
+                              {t.nombre}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    />
+                    {turnosVisibles.map((t, i) => (
+                      <Bar
+                        key={t.id}
+                        dataKey={t.id}
+                        name={t.nombre}
+                        stackId="turno"
+                        fill={t.color}
+                        radius={i === turnosVisibles.length - 1 ? [3, 3, 0, 0] : undefined}
+                      />
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+                <p className="text-[11px] text-gray-400 mt-2">
+                  Cada barra es lo que se vendió <span className="font-semibold">en promedio</span> un día de esa semana (total del
+                  período ÷ cantidad de días con ventas), así los días que aparecen más veces en el calendario no engañan. El
+                  turno sale de la caja en la que se hizo la venta (mañana o tarde); la Web son las ventas online, que no
+                  dependen de una caja. Cambia con los meses que muestra el gráfico. Pasá el mouse para ver cuántas ventas fueron.
+                </p>
+              </>
+            )}
+          </div>
+          )}
+
+          {/* Ticket promedio y cantidad de ventas */}
+          {abiertos.includes('ticket') && (
+          <div style={{ order: abiertos.indexOf('ticket') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+            <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
+              <Receipt className="w-4 h-4 text-gray-400" />
+              Ticket promedio y cantidad de ventas
+            </h2>
+            {resumenTicket.cant === 0 ? (
+              <p className="text-sm text-gray-400 py-6 text-center">No hay ventas en los meses que muestra el gráfico.</p>
+            ) : (
+              <>
+                <ResponsiveContainer width="100%" height={altoGrafico}>
+                  <ComposedChart data={datosTicket} margin={{ ...margenGrafico, right: esMovil ? 34 : 50 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis
+                      dataKey={esMovil ? 'labelCorto' : 'label'}
+                      tick={{ fontSize: esMovil ? 10 : 11 }}
+                      interval={0}
+                      angle={esMovil ? 0 : -35}
+                      textAnchor={esMovil ? 'middle' : 'end'}
+                      height={esMovil ? 28 : 60}
+                    />
+                    <YAxis yAxisId="izq" tick={{ fontSize: esMovil ? 10 : 11 }} width={esMovil ? 36 : 50} allowDecimals={false} />
+                    <YAxis
+                      yAxisId="der"
+                      orientation="right"
+                      tickFormatter={fmtEje}
+                      tick={{ fontSize: esMovil ? 10 : 11, fill: '#D97706' }}
+                      width={esMovil ? 40 : 56}
+                      domain={[0, 'auto']}
+                    />
+                    <Tooltip
+                      content={({ active, payload, label }: any) => {
+                        if (!active || !payload || payload.length === 0) return null
+                        const f = payload[0].payload as FilaSerie
+                        return (
+                          <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b]">
+                            <p className="font-semibold mb-1">{label}</p>
+                            <p><span style={{ color: COLOR_LOCAL }}>■</span> Ventas: <span className="font-medium">{fmtEtiqueta(f.cant)}</span></p>
+                            <p><span style={{ color: '#D97706' }}>●</span> Ticket promedio: <span className="font-medium">{f.ticket !== undefined ? fmt(Number(f.ticket)) : '-'}</span></p>
+                            <p className="text-gray-400">Total vendido: {fmt(Number(f.ventas || 0))}</p>
+                          </div>
+                        )
+                      }}
+                    />
+                    <Legend
+                      content={() => (
+                        <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-3 h-3 rounded-sm inline-block" style={{ background: COLOR_LOCAL }} />
+                            Cantidad de ventas <span className="text-gray-400">({fmtEtiqueta(resumenTicket.cant)} en el período)</span>
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-4 border-t-2 inline-block" style={{ borderColor: '#D97706' }} />
+                            Ticket promedio <span className="text-gray-400">({fmt(resumenTicket.ticket)} en el período)</span>
+                          </span>
+                        </div>
+                      )}
+                    />
+                    <Bar yAxisId="izq" dataKey="cant" name="Cantidad de ventas" fill={COLOR_LOCAL} radius={[3, 3, 0, 0]}>
+                      <LabelList dataKey="cant" position="top" formatter={fmtEtiqueta} style={{ fontSize: esMovil ? 9 : 10, fill: '#3c3c3b' }} />
+                    </Bar>
+                    <Line
+                      yAxisId="der"
+                      type="monotone"
+                      dataKey="ticket"
+                      name="Ticket promedio"
+                      stroke="#D97706"
+                      strokeWidth={2}
+                      dot={{ r: esMovil ? 2 : 3 }}
+                      connectNulls
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+                <p className="text-[11px] text-gray-400 mt-2">
+                  Ticket promedio = total vendido del mes ÷ cantidad de ventas (local y web juntas, sin las anuladas). Para saber
+                  por qué cambian las ventas: si suben las barras vienen más clientes; si sube la línea, cada uno compra más. El
+                  mes en curso está a medias, así que su cantidad todavía va a crecer.
+                </p>
               </>
             )}
           </div>
