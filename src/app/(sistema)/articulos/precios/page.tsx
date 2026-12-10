@@ -26,11 +26,12 @@ interface ArticuloPrecio {
   precioActual: number
   precioWebActual: number
   utilidadActual: number
+  margenActual: number
   actualizadoFecha: string | null
   desactualizado: boolean
   precioNuevoTexto: string
   precioWebNuevoTexto: string
-  utilidadNuevoTexto: string
+  margenNuevoTexto: string
   precioWebEditadoManualmente: boolean
   seleccionado: boolean
 }
@@ -79,8 +80,11 @@ function calcularMargenPct(precio: number, costoConIva: number): number {
   return ((precio - costoConIva) / precio) * 100
 }
 
-function calcularPrecioDesdeUtilidad(utilidadPct: number, costoConIva: number): number {
-  return costoConIva * (1 + utilidadPct / 100)
+// Precio que deja un margen dado sobre el precio: costo ÷ (1 − margen).
+// Con margen >= 100% no existe precio posible: devuelve 0.
+function calcularPrecioDesdeMargen(margenPct: number, costoConIva: number): number {
+  if (margenPct >= 100) return 0
+  return costoConIva / (1 - margenPct / 100)
 }
 
 function ActualizarPreciosContent() {
@@ -170,7 +174,11 @@ function ActualizarPreciosContent() {
       ] = await Promise.all([
         supabase.from('articulos')
           .select('id, nombre, codigo_interno, codigo_barra, rubro_id, marca_id, precio_local, precio_web, disponible_local, disponible_web, tasa_iva_id, costo_sin_iva')
-          .eq('activo', true).order('nombre'),
+          .eq('activo', true)
+          // Los combos tienen su propia pantalla (Administrar Combos): su costo es
+          // derivado y su precio web/oferta sigue una lógica propia.
+          .eq('es_combo', false)
+          .order('nombre'),
         supabase.from('articulo_stock').select('articulo_id, stock_actual').eq('sucursal_id', 1),
         supabase.from('rubros').select('id, nombre').eq('activo', true).order('nombre'),
         supabase.from('marcas').select('id, nombre').eq('activo', true).order('nombre'),
@@ -260,7 +268,7 @@ function ActualizarPreciosContent() {
     }
 
     // Conservar ediciones ya hechas en pantalla (precioNuevoTexto,
-    // utilidadNuevoTexto, seleccionado) por artículo.
+    // margenNuevoTexto, seleccionado) por artículo.
     const mapEdicionesPrevias = new Map(items.map(it => [it.articulo_id, it]))
 
     const nuevosItems: ArticuloPrecio[] = (articulosData as any[])
@@ -275,6 +283,7 @@ function ActualizarPreciosContent() {
         const precioActual = a.precio_local || 0
         const precioWebActual = a.precio_web || 0
         const utilidadActual = calcularUtilidadPct(precioActual, costoConIva)
+        const margenActual = calcularMargenPct(precioActual, costoConIva)
         const actualizadoFecha = mapActualizado.get(a.id) || null
         const actualizadoTs = mapActualizadoTs.get(a.id) || null
         const ultimoCostoTs = mapUltimoCostoTs.get(a.id) || null
@@ -310,16 +319,17 @@ function ActualizarPreciosContent() {
           precioActual,
           precioWebActual,
           utilidadActual,
+          margenActual,
           actualizadoFecha,
           desactualizado,
           // precioNuevoTexto sí se preserva tal cual (es un monto real,
-          // no depende del costo). utilidadNuevoTexto, en cambio, SIEMPRE
+          // no depende del costo). margenNuevoTexto, en cambio, SIEMPRE
           // se recalcula contra el costoConIva actual — si se preservara
           // el texto viejo, quedaría mal cuando el costo cambia al
           // seleccionar/cambiar el filtro de OC (bug encontrado 11/07/2026).
           precioNuevoTexto,
           precioWebNuevoTexto,
-          utilidadNuevoTexto: precioNuevoParsed > 0 ? calcularUtilidadPct(precioNuevoParsed, costoConIva).toFixed(1) : utilidadActual.toFixed(1),
+          margenNuevoTexto: precioNuevoParsed > 0 ? calcularMargenPct(precioNuevoParsed, costoConIva).toFixed(1) : margenActual.toFixed(1),
           precioWebEditadoManualmente: previa?.precioWebEditadoManualmente || false,
           seleccionado: previa ? previa.seleccionado : false,
         }
@@ -395,7 +405,7 @@ function ActualizarPreciosContent() {
         precioNuevoTexto: fmtMonto(nuevoPrecio),
         // Sincronizar precio_web solo si no fue editado manualmente
         precioWebNuevoTexto: it.precioWebEditadoManualmente ? it.precioWebNuevoTexto : fmtMonto(nuevoPrecio),
-        utilidadNuevoTexto: calcularUtilidadPct(nuevoPrecio, it.costoConIva).toFixed(1),
+        margenNuevoTexto: calcularMargenPct(nuevoPrecio, it.costoConIva).toFixed(1),
       }
     }))
   }
@@ -404,13 +414,13 @@ function ActualizarPreciosContent() {
     setItems(prev => prev.map(it => {
       if (it.articulo_id !== articuloId) return it
       const precio = parsearMonto(texto)
-      const utilidad = calcularUtilidadPct(precio, it.costoConIva)
+      const margen = calcularMargenPct(precio, it.costoConIva)
       return {
         ...it,
         precioNuevoTexto: texto,
         // Sincronizar precio_web solo si no fue editado manualmente
         precioWebNuevoTexto: it.precioWebEditadoManualmente ? it.precioWebNuevoTexto : texto,
-        utilidadNuevoTexto: precio > 0 ? utilidad.toFixed(1) : it.utilidadNuevoTexto
+        margenNuevoTexto: precio > 0 ? margen.toFixed(1) : it.margenNuevoTexto
       }
     }))
   }
@@ -427,16 +437,16 @@ function ActualizarPreciosContent() {
     }))
   }
 
-  function actualizarDesdeUtilidad(articuloId: number, texto: string) {
+  function actualizarDesdeMargen(articuloId: number, texto: string) {
     setItems(prev => prev.map(it => {
       if (it.articulo_id !== articuloId) return it
-      const utilidadPct = parseFloat(texto.replace(',', '.'))
-      if (isNaN(utilidadPct)) return { ...it, utilidadNuevoTexto: texto }
-      const precio = calcularPrecioDesdeUtilidad(utilidadPct, it.costoConIva)
+      const margenPct = parseFloat(texto.replace(',', '.'))
+      if (isNaN(margenPct)) return { ...it, margenNuevoTexto: texto }
+      const precio = calcularPrecioDesdeMargen(margenPct, it.costoConIva)
       const precioNuevoTexto = precio > 0 ? fmtMonto(Math.round(precio)) : it.precioNuevoTexto
       return {
         ...it,
-        utilidadNuevoTexto: texto,
+        margenNuevoTexto: texto,
         precioNuevoTexto,
         // Sincronizar precio_web solo si no fue editado manualmente
         precioWebNuevoTexto: it.precioWebEditadoManualmente ? it.precioWebNuevoTexto : precioNuevoTexto
@@ -449,12 +459,12 @@ function ActualizarPreciosContent() {
       if (it.articulo_id !== articuloId) return it
       const precio = parsearMonto(it.precioNuevoTexto)
       const precioWeb = parsearMonto(it.precioWebNuevoTexto)
-      const utilidad = calcularUtilidadPct(precio, it.costoConIva)
+      const margen = calcularMargenPct(precio, it.costoConIva)
       return {
         ...it,
         precioNuevoTexto: precio > 0 ? fmtMonto(precio) : it.precioNuevoTexto,
         precioWebNuevoTexto: precioWeb > 0 ? fmtMonto(precioWeb) : it.precioWebNuevoTexto,
-        utilidadNuevoTexto: precio > 0 ? utilidad.toFixed(1) : it.utilidadNuevoTexto,
+        margenNuevoTexto: precio > 0 ? margen.toFixed(1) : it.margenNuevoTexto,
       }
     }))
   }
@@ -497,6 +507,7 @@ function ActualizarPreciosContent() {
             precioActual: nuevoPrecio,
             precioWebActual: nuevoPrecioWeb,
             utilidadActual: calcularUtilidadPct(nuevoPrecio, it.costoConIva),
+            margenActual: calcularMargenPct(nuevoPrecio, it.costoConIva),
             actualizadoFecha: hoy,
             desactualizado: false
           }
@@ -674,11 +685,11 @@ function ActualizarPreciosContent() {
                 <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold">{RECUPERA_IVA_COMPRAS ? 'Costo c/IVA' : 'Costo'}</th>
                 <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold">Precio actual</th>
                 <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold">Markup actual</th>
-                <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold" title="Ganancia sobre el precio local: (precio − costo) ÷ precio. Se recalcula al editar el precio local.">Margen real</th>
+                <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold" title="Ganancia sobre el precio actual: (precio − costo) ÷ precio">Margen real</th>
                 <th className="text-center px-4 py-3 text-xs text-gray-600 font-semibold">Actualizado</th>
                 <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold w-32">Precio local</th>
                 <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold w-32">Precio web</th>
-                <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold w-24" title="Recargo sobre el costo (markup). Modificarlo actualiza el precio local.">Markup %</th>
+                <th className="text-right px-4 py-3 text-xs text-gray-600 font-semibold w-24" title="Margen sobre el precio. Modificarlo actualiza el precio local: costo ÷ (1 − margen).">Margen %</th>
                 <th className="px-4 py-3 w-24"></th>
               </tr>
             </thead>
@@ -702,7 +713,7 @@ function ActualizarPreciosContent() {
                     <td className="px-4 py-3 text-right text-gray-500">${fmtMonto(it.precioActual)}</td>
                     <td className="px-4 py-3 text-right text-gray-500">{it.utilidadActual.toFixed(1)}%</td>
                     <td className="px-4 py-3 text-right font-medium text-gray-700">
-                      {precioParsed > 0 ? `${calcularMargenPct(precioParsed, it.costoConIva).toFixed(1)}%` : '—'}
+                      {it.margenActual.toFixed(1)}%
                     </td>
                     <td className={`px-4 py-3 text-center text-xs ${alertaFuerte ? 'text-orange-600 font-medium' : 'text-gray-400'}`}>
                       {alertaFuerte && (
@@ -726,8 +737,8 @@ function ActualizarPreciosContent() {
                         title={it.precioWebEditadoManualmente ? 'Editado manualmente — no se sincroniza con precio local' : 'Sincronizado con precio local'} />
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <input type="text" inputMode="decimal" value={it.utilidadNuevoTexto}
-                        onChange={e => actualizarDesdeUtilidad(it.articulo_id, e.target.value)}
+                      <input type="text" inputMode="decimal" value={it.margenNuevoTexto}
+                        onChange={e => actualizarDesdeMargen(it.articulo_id, e.target.value)}
                         onBlur={() => reformatearFila(it.articulo_id)}
                         className="w-16 px-2 py-1 border border-gray-300 rounded text-sm text-right focus:outline-none focus:ring-2 focus:ring-[#00a19a]" />
                     </td>
