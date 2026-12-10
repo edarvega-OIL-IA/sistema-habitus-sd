@@ -48,7 +48,7 @@ interface ProveedorCompras {
 const COLORES_PROVEEDOR = ['#00a19a', '#3c3c3b', '#D97706', '#2563EB', '#7C3AED', '#DB2777', '#65A30D', '#0891B2']
 
 // Tarjetas de la pantalla: una por gráfico. Para sumar un gráfico nuevo: agregar
-// una tarjeta acá y envolver su bloque en `abiertos.has('<id>') && (...)`.
+// una tarjeta acá y envolver su bloque en `abiertos.includes('<id>') && (...)`.
 const GRAFICOS = [
   { id: 'utilidad', titulo: 'Utilidad mensual', descripcion: 'Utilidad bruta, gastos fijos y utilidad neta mes a mes.', icono: Percent },
   { id: 'ventas', titulo: 'Ventas mensuales', descripcion: 'Ventas por tramo del mes y punto de equilibrio.', icono: TrendingUp },
@@ -69,8 +69,9 @@ export default function ReportesPage() {
   const [ventanaInicio, setVentanaInicio] = useState<number | null>(null)
   const [mesActualIdx, setMesActualIdx] = useState(0)
   const [esMovil, setEsMovil] = useState(false)
-  // Gráficos abiertos (se pueden ver varios a la vez para compararlos). Arranca con Utilidad mensual.
-  const [abiertos, setAbiertos] = useState<Set<string>>(new Set(['utilidad']))
+  // Gráficos abiertos (se pueden ver varios a la vez para compararlos), el último
+  // elegido primero (arriba). Arranca con Utilidad mensual.
+  const [abiertos, setAbiertos] = useState<string[]>(['utilidad'])
   // Compras: monto por mes ('YYYY-MM') y por proveedor ('p<id>'), y la lista de proveedores
   const [comprasPorMes, setComprasPorMes] = useState<Record<string, Record<string, number>>>({})
   const [proveedoresCompras, setProveedoresCompras] = useState<ProveedorCompras[]>([])
@@ -116,12 +117,7 @@ export default function ReportesPage() {
   }
 
   function alternarGrafico(id: string) {
-    setAbiertos(prev => {
-      const nuevo = new Set(prev)
-      if (nuevo.has(id)) nuevo.delete(id)
-      else nuevo.add(id)
-      return nuevo
-    })
+    setAbiertos(prev => prev.includes(id) ? prev.filter(x => x !== id) : [id, ...prev])
   }
 
   function partirEnLotes<T>(arr: T[], tam: number): T[][] {
@@ -389,7 +385,7 @@ export default function ReportesPage() {
           {/* Tarjetas: una por gráfico. Al tocarla se muestra/oculta su gráfico más abajo. */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {GRAFICOS.map(g => {
-              const activo = abiertos.has(g.id)
+              const activo = abiertos.includes(g.id)
               const Icono = g.icono
               return (
                 <button
@@ -411,15 +407,17 @@ export default function ReportesPage() {
             })}
           </div>
 
-          {abiertos.size === 0 && (
+          {abiertos.length === 0 && (
             <div className="bg-white rounded-lg border border-gray-200 p-6 text-center text-sm text-gray-400">
               Elegí una o más tarjetas para ver los gráficos.
             </div>
           )}
 
+          {/* Gráficos abiertos: columna flex; `order` pone arriba el último elegido. */}
+          <div className="flex flex-col gap-6">
           {/* Utilidad mensual */}
-          {abiertos.has('utilidad') && (
-          <div className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+          {abiertos.includes('utilidad') && (
+          <div style={{ order: abiertos.indexOf('utilidad') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
               <Percent className="w-4 h-4 text-gray-400" />
               Utilidad mensual
@@ -513,8 +511,8 @@ export default function ReportesPage() {
           )}
 
           {/* Ventas mensuales + Punto de equilibrio */}
-          {abiertos.has('ventas') && (
-          <div className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+          {abiertos.includes('ventas') && (
+          <div style={{ order: abiertos.indexOf('ventas') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-gray-400" />
               Ventas mensuales
@@ -597,8 +595,8 @@ export default function ReportesPage() {
           )}
 
           {/* Compras mensuales por proveedor */}
-          {abiertos.has('compras') && (
-          <div className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+          {abiertos.includes('compras') && (
+          <div style={{ order: abiertos.indexOf('compras') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
               <ShoppingCart className="w-4 h-4 text-gray-400" />
               Compras mensuales por proveedor
@@ -675,6 +673,7 @@ export default function ReportesPage() {
             )}
           </div>
           )}
+          </div>
         </>
       )}
     </div>
