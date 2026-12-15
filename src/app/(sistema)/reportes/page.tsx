@@ -2018,7 +2018,12 @@ export default function ReportesPage() {
                 <ResponsiveContainer width="100%" height={altoGrafico}>
                   <BarChart data={datosDiario} margin={margenGrafico}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                    <XAxis dataKey="dia" tick={{ fontSize: esMovil ? 9 : 11 }} interval={esMovil ? 1 : 0} />
+                    <XAxis
+                      dataKey="dia"
+                      tick={{ fontSize: esMovil ? 9 : 11 }}
+                      interval={esMovil ? 1 : 0}
+                      tickFormatter={(d: any) => (datosDiario[Number(d) - 1]?.existe ? String(d) : '')}
+                    />
                     <YAxis tickFormatter={fmtEje} tick={{ fontSize: esMovil ? 10 : 11 }} width={esMovil ? 40 : 60} />
                     <Tooltip
                       content={({ active, payload }: any) => {
