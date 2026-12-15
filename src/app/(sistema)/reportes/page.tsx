@@ -6,7 +6,7 @@ import {
   BarChart, Bar, ComposedChart, LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, LabelList, ReferenceLine,
 } from 'recharts'
-import { TrendingUp, Percent, Calendar, ShoppingCart, Wallet, Layers, Tag, BarChart3, Store, CalendarDays, Receipt } from 'lucide-react'
+import { TrendingUp, Percent, Calendar, ShoppingCart, Wallet, Layers, Tag, BarChart3, Store, CalendarDays, Receipt, Activity, ChevronLeft, ChevronRight } from 'lucide-react'
 import { ARTICULO_ENVIO_ID } from '@/lib/config'
 
 interface MesData {
@@ -128,6 +128,7 @@ const GRAFICOS = [
   { id: 'categorias', titulo: 'Ventas por rubro o marca', descripcion: 'Qué categorías crecen y cuáles caen, apiladas mes a mes.', icono: BarChart3 },
   { id: 'canal', titulo: 'Local contra tienda web', descripcion: 'Cuánto aporta cada canal por mes y si la web despega.', icono: Store },
   { id: 'semana', titulo: 'Ventas por día y turno', descripcion: 'Promedio vendido cada día de la semana, por turno.', icono: CalendarDays },
+  { id: 'diario', titulo: 'Ventas por día del mes', descripcion: 'Ventas de cada día del mes y acumulado del año por día del mes.', icono: Activity },
   { id: 'ticket', titulo: 'Ticket promedio', descripcion: 'Cantidad de ventas y ticket promedio por mes.', icono: Receipt },
 ]
 
@@ -185,6 +186,11 @@ export default function ReportesPage() {
   // Día de la semana x turno: mes -> '<día>-<turno>' -> ventas/cantidad; y días con ventas por mes y día
   const [semanaMes, setSemanaMes] = useState<Record<string, Record<string, DetalleCanal>>>({})
   const [diasConVentas, setDiasConVentas] = useState<Record<string, Record<number, number>>>({})
+  // Primer día con ventas y hoy: para contar los días de calendario de cada día de la semana
+  // Ventas por día del mes: mes -> '<día>-<turno>' -> monto; y mes elegido en el gráfico (null = el mes en curso)
+  const [diaTurnoMes, setDiaTurnoMes] = useState<Record<string, Record<string, number>>>({})
+  const [mesDiario, setMesDiario] = useState<string | null>(null)
+  const [rangoVentas, setRangoVentas] = useState<{ desde: string; hasta: string } | null>(null)
 
   // Celular = ancho < 640px (breakpoint `sm` de Tailwind). En celular los
   // gráficos muestran menos meses, etiquetas compactas y sin rotar, para que
@@ -310,6 +316,7 @@ export default function ReportesPage() {
       const canalMesAcum: Record<string, CanalMes> = {}
       const semanaMesAcum: Record<string, Record<string, DetalleCanal>> = {}
       const fechasPorDia = new Map<string, Set<string>>() // 'mes|día' -> fechas con ventas
+      const diaTurnoAcum: Record<string, Record<string, number>> = {}
       ventasRes.forEach(v => {
         const mes = v.fecha_utc.slice(0, 7)
         ventaMesMap.set(v.id, mes)
@@ -339,6 +346,8 @@ export default function ReportesPage() {
         celda.ventas += v.total
         celda.cant += 1
         celdas[`${diaSemana}-${turno}`] = celda
+        const porDia = diaTurnoAcum[mes] = diaTurnoAcum[mes] || {}
+        porDia[`${dd}-${turno}`] = (porDia[`${dd}-${turno}`] || 0) + v.total
         const claveDia = `${mes}|${diaSemana}`
         const fechas = fechasPorDia.get(claveDia) || new Set<string>()
         fechas.add(v.fecha_utc.slice(0, 10))
@@ -446,6 +455,8 @@ export default function ReportesPage() {
       setCanalMes(canalMesAcum)
       setSemanaMes(semanaMesAcum)
       setDiasConVentas(diasConVentasAcum)
+      setDiaTurnoMes(diaTurnoAcum)
+      setRangoVentas({ desde: primeraVenta.fecha_utc.slice(0, 10), hasta: hoy })
 
       // Movimientos (Egresos) del rango, para costos fijos reales por mes —
       // misma exclusión que en Dashboard: Compras Mercadería y Retiro de caja
@@ -781,36 +792,54 @@ export default function ReportesPage() {
     return { local, web, cantLocal, cantWeb, pctWeb: local + web > 0 ? (web / (local + web)) * 100 : 0 }
   }, [datosFiltrados, canalMes])
 
-  // Promedio vendido en cada día de la semana, por turno (suma de la ventana ÷ días con ventas).
+  // Promedio vendido en cada día de la semana, por turno. Mañana y tarde se dividen por los
+  // días en que el local vendió; la Web, por TODOS los días de calendario de ese día de la
+  // semana (desde la primera venta hasta hoy), porque la web puede no vender ningún día.
   const datosSemana = useMemo(() => {
+    const diasCalendario = [0, 0, 0, 0, 0, 0, 0]
+    if (rangoVentas) {
+      datosFiltrados.forEach(d => {
+        const [y, m] = d.mes.split('-').map(Number)
+        const ultimo = new Date(y, m, 0).getDate()
+        for (let dia = 1; dia <= ultimo; dia++) {
+          const fecha = `${d.mes}-${String(dia).padStart(2, '0')}`
+          if (fecha < rangoVentas.desde || fecha > rangoVentas.hasta) continue
+          diasCalendario[(new Date(y, m - 1, dia).getDay() + 6) % 7] += 1
+        }
+      })
+    }
     return NOMBRES_DIA.map((nombre, idx) => {
-      let dias = 0
+      let diasLocal = 0
       const monto: Record<Turno, number> = { manana: 0, tarde: 0, web: 0, otro: 0 }
       const cant: Record<Turno, number> = { manana: 0, tarde: 0, web: 0, otro: 0 }
       datosFiltrados.forEach(d => {
-        dias += diasConVentas[d.mes]?.[idx] || 0
+        diasLocal += diasConVentas[d.mes]?.[idx] || 0
         TURNOS.forEach(t => {
           const x = semanaMes[d.mes]?.[`${idx}-${t.id}`]
           if (x) { monto[t.id] += x.ventas; cant[t.id] += x.cant }
         })
       })
-      const ventasTotal = monto.manana + monto.tarde + monto.web + monto.otro
-      const cantTotal = cant.manana + cant.tarde + cant.web + cant.otro
+      const diasWeb = diasCalendario[idx]
+      const porDiaLocal = (n: number) => (diasLocal > 0 ? n / diasLocal : 0)
+      const porDiaWeb = (n: number) => (diasWeb > 0 ? n / diasWeb : 0)
+      const manana = porDiaLocal(monto.manana)
+      const tarde = porDiaLocal(monto.tarde)
+      const otro = porDiaLocal(monto.otro)
+      const web = porDiaWeb(monto.web)
+      const cantLocal = cant.manana + cant.tarde + cant.otro
       return {
         dia: nombre,
         diaCorto: nombre.slice(0, 3),
-        dias,
-        manana: dias > 0 ? monto.manana / dias : 0,
-        tarde: dias > 0 ? monto.tarde / dias : 0,
-        web: dias > 0 ? monto.web / dias : 0,
-        otro: dias > 0 ? monto.otro / dias : 0,
-        promedio: dias > 0 ? ventasTotal / dias : 0,
-        ventasTotal,
-        cantTotal,
-        cantPromedio: dias > 0 ? cantTotal / dias : 0,
+        diasLocal,
+        diasWeb,
+        manana, tarde, web, otro,
+        promedio: manana + tarde + otro + web,
+        ventasTotal: monto.manana + monto.tarde + monto.web + monto.otro,
+        cantTotal: cantLocal + cant.web,
+        cantPromedio: porDiaLocal(cantLocal) + porDiaWeb(cant.web),
       }
     })
-  }, [datosFiltrados, semanaMes, diasConVentas])
+  }, [datosFiltrados, semanaMes, diasConVentas, rangoVentas])
 
   const turnosVisibles = useMemo(
     () => TURNOS.filter(t => datosSemana.some(d => Number((d as any)[t.id]) > 0)),
@@ -837,6 +866,74 @@ export default function ReportesPage() {
     const ventas = datosTicket.reduce((a, d) => a + Number(d.ventas || 0), 0)
     return { cant, ventas, ticket: cant > 0 ? ventas / cant : 0 }
   }, [datosTicket])
+
+  // Ventas por día del mes: meses con datos (hasta el mes en curso) y mes elegido.
+  const mesesConDatos = useMemo(() => datos.slice(0, mesActualIdx + 1), [datos, mesActualIdx])
+  const mesDiarioSel = useMemo(() => {
+    if (mesesConDatos.length === 0) return null
+    if (mesDiario && mesesConDatos.some(m => m.mes === mesDiario)) return mesDiario
+    return mesesConDatos[mesesConDatos.length - 1].mes
+  }, [mesesConDatos, mesDiario])
+  const idxMesDiario = mesesConDatos.findIndex(m => m.mes === mesDiarioSel)
+
+  // Gráfico 1: lo vendido cada día del mes elegido, por turno.
+  const datosDiario = useMemo(() => {
+    if (!mesDiarioSel) return []
+    const [y, m] = mesDiarioSel.split('-').map(Number)
+    const cantDias = new Date(y, m, 0).getDate()
+    return Array.from({ length: cantDias }, (_, i) => {
+      const dia = i + 1
+      const celdas = diaTurnoMes[mesDiarioSel] || {}
+      const manana = celdas[`${dia}-manana`] || 0
+      const tarde = celdas[`${dia}-tarde`] || 0
+      const web = celdas[`${dia}-web`] || 0
+      const otro = celdas[`${dia}-otro`] || 0
+      return {
+        dia,
+        diaSemana: NOMBRES_DIA[(new Date(y, m - 1, dia).getDay() + 6) % 7],
+        manana, tarde, web, otro,
+        total: manana + tarde + web + otro,
+      }
+    })
+  }, [mesDiarioSel, diaTurnoMes])
+
+  const totalMesDiario = useMemo(() => datosDiario.reduce((a, d) => a + d.total, 0), [datosDiario])
+  const turnosDiario = useMemo(
+    () => TURNOS.filter(t => datosDiario.some(d => Number((d as any)[t.id]) > 0)),
+    [datosDiario]
+  )
+
+  // Gráfico 2: para cada día del mes (1 a 31), suma de ese día en todos los meses del año elegido
+  // (el 1 de enero + el 1 de febrero + ...), con la cantidad de meses que se sumaron.
+  const anioDiario = mesDiarioSel ? mesDiarioSel.slice(0, 4) : null
+  const datosAnual = useMemo(() => {
+    if (!anioDiario) return []
+    const mesesAnio = mesesConDatos.filter(m => m.mes.startsWith(anioDiario))
+    return Array.from({ length: 31 }, (_, i) => {
+      const dia = i + 1
+      let manana = 0, tarde = 0, web = 0, otro = 0, meses = 0
+      mesesAnio.forEach(mm => {
+        const [y, m] = mm.mes.split('-').map(Number)
+        if (dia > new Date(y, m, 0).getDate()) return
+        const fecha = `${mm.mes}-${String(dia).padStart(2, '0')}`
+        if (rangoVentas && (fecha < rangoVentas.desde || fecha > rangoVentas.hasta)) return
+        meses += 1
+        const celdas = diaTurnoMes[mm.mes] || {}
+        manana += celdas[`${dia}-manana`] || 0
+        tarde += celdas[`${dia}-tarde`] || 0
+        web += celdas[`${dia}-web`] || 0
+        otro += celdas[`${dia}-otro`] || 0
+      })
+      const total = manana + tarde + web + otro
+      return { dia, manana, tarde, web, otro, total, meses, promedio: meses > 0 ? total / meses : 0 }
+    })
+  }, [anioDiario, mesesConDatos, diaTurnoMes, rangoVentas])
+
+  const totalAnual = useMemo(() => datosAnual.reduce((a, d) => a + d.total, 0), [datosAnual])
+  const turnosAnual = useMemo(
+    () => TURNOS.filter(t => datosAnual.some(d => Number((d as any)[t.id]) > 0)),
+    [datosAnual]
+  )
 
   const puedeRetroceder = inicio > 0
   const puedeAvanzar = inicio < inicioMax
@@ -1749,7 +1846,7 @@ export default function ReportesPage() {
                             ))}
                             <p className="font-semibold mt-1 pt-1 border-t border-gray-100">Promedio: {fmt(f.promedio)} por día</p>
                             <p className="text-gray-400">
-                              {fmtEtiqueta(f.cantTotal)} ventas en {fmtEtiqueta(f.dias)} {f.dias === 1 ? 'día' : 'días'} ({f.cantPromedio.toLocaleString('es-AR', { maximumFractionDigits: 1 })} por día) · total {fmt(f.ventasTotal)}
+                              {f.cantPromedio.toLocaleString('es-AR', { maximumFractionDigits: 1 })} ventas por día · {fmtEtiqueta(f.cantTotal)} ventas en total ({fmt(f.ventasTotal)})
                             </p>
                           </div>
                         )
@@ -1780,10 +1877,11 @@ export default function ReportesPage() {
                   </BarChart>
                 </ResponsiveContainer>
                 <p className="text-[11px] text-gray-400 mt-2">
-                  Cada barra es lo que se vendió <span className="font-semibold">en promedio</span> un día de esa semana (total del
-                  período ÷ cantidad de días con ventas), así los días que aparecen más veces en el calendario no engañan. El
-                  turno sale de la caja en la que se hizo la venta (mañana o tarde); la Web son las ventas online, que no
-                  dependen de una caja. Cambia con los meses que muestra el gráfico. Pasá el mouse para ver cuántas ventas fueron.
+                  Cada barra es lo que se vendió <span className="font-semibold">en promedio</span> un día de esa semana. Mañana y
+                  tarde se dividen por los días en que el local vendió (así un feriado o un día cerrado no baja el promedio). La
+                  Web se divide por todos los días de calendario de ese día de la semana desde la primera venta, porque la tienda
+                  online puede pasar días enteros sin vender. El turno sale de la caja en la que se hizo la venta. Cambia con los
+                  meses que muestra el gráfico. Pasá el mouse para ver cuántas ventas fueron.
                 </p>
               </>
             )}
@@ -1868,6 +1966,157 @@ export default function ReportesPage() {
                   Ticket promedio = total vendido del mes ÷ cantidad de ventas (local y web juntas, sin las anuladas). Para saber
                   por qué cambian las ventas: si suben las barras vienen más clientes; si sube la línea, cada uno compra más. El
                   mes en curso está a medias, así que su cantidad todavía va a crecer.
+                </p>
+              </>
+            )}
+          </div>
+          )}
+
+          {/* Ventas por día del mes */}
+          {abiertos.includes('diario') && (
+          <div style={{ order: abiertos.indexOf('diario') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-2">
+                <Activity className="w-4 h-4 text-gray-400" />
+                Ventas por día — {mesDiarioSel ? mesesConDatos.find(m => m.mes === mesDiarioSel)?.label : ''}
+              </h2>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => idxMesDiario > 0 && setMesDiario(mesesConDatos[idxMesDiario - 1].mes)}
+                  disabled={idxMesDiario <= 0}
+                  aria-label="Mes anterior"
+                  className="w-8 h-8 flex items-center justify-center rounded border border-gray-200 text-[#3c3c3b] hover:bg-gray-50 disabled:opacity-30 disabled:hover:bg-white"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="text-sm text-[#3c3c3b] w-24 text-center">
+                  {mesDiarioSel ? mesesConDatos.find(m => m.mes === mesDiarioSel)?.label : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => idxMesDiario >= 0 && idxMesDiario < mesesConDatos.length - 1 && setMesDiario(mesesConDatos[idxMesDiario + 1].mes)}
+                  disabled={idxMesDiario < 0 || idxMesDiario >= mesesConDatos.length - 1}
+                  aria-label="Mes siguiente"
+                  className="w-8 h-8 flex items-center justify-center rounded border border-gray-200 text-[#3c3c3b] hover:bg-gray-50 disabled:opacity-30 disabled:hover:bg-white"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            {!mesDiarioSel ? (
+              <p className="text-sm text-gray-400 py-6 text-center">Todavía no hay ventas.</p>
+            ) : (
+              <>
+                <p className="text-xs text-[#3c3c3b] mb-2">
+                  Total del mes: <span className="font-semibold">{fmt(totalMesDiario)}</span>
+                </p>
+                <ResponsiveContainer width="100%" height={altoGrafico}>
+                  <BarChart data={datosDiario} margin={margenGrafico}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey="dia" tick={{ fontSize: esMovil ? 9 : 11 }} interval={esMovil ? 1 : 0} />
+                    <YAxis tickFormatter={fmtEje} tick={{ fontSize: esMovil ? 10 : 11 }} width={esMovil ? 40 : 60} />
+                    <Tooltip
+                      content={({ active, payload }: any) => {
+                        if (!active || !payload || payload.length === 0) return null
+                        const f = payload[0].payload as (typeof datosDiario)[number]
+                        return (
+                          <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b]">
+                            <p className="font-semibold mb-1">{f.diaSemana} {f.dia}</p>
+                            {turnosDiario.filter(t => Number((f as any)[t.id]) > 0).map(t => (
+                              <p key={t.id}><span style={{ color: t.color }}>■</span> {t.nombre}: <span className="font-medium">{fmt(Number((f as any)[t.id]))}</span></p>
+                            ))}
+                            {f.total === 0 && <p className="text-gray-400">Sin ventas</p>}
+                            {f.total > 0 && <p className="font-semibold mt-1 pt-1 border-t border-gray-100">Total: {fmt(f.total)}</p>}
+                          </div>
+                        )
+                      }}
+                    />
+                    <Legend
+                      content={() => (
+                        <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
+                          {turnosDiario.map(t => (
+                            <span key={t.id} className="flex items-center gap-1.5">
+                              <span className="w-3 h-3 rounded-sm inline-block" style={{ background: t.color }} />
+                              {t.nombre}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    />
+                    {turnosDiario.map((t, i) => (
+                      <Bar
+                        key={t.id}
+                        dataKey={t.id}
+                        name={t.nombre}
+                        stackId="dia"
+                        fill={t.color}
+                        radius={i === turnosDiario.length - 1 ? [3, 3, 0, 0] : undefined}
+                      />
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+
+                <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mt-8 mb-1">
+                  Acumulado {anioDiario} por día del mes
+                </h3>
+                <p className="text-xs text-[#3c3c3b] mb-2">
+                  Total de {anioDiario}: <span className="font-semibold">{fmt(totalAnual)}</span>
+                </p>
+                <ResponsiveContainer width="100%" height={altoGrafico}>
+                  <BarChart data={datosAnual} margin={margenGrafico}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey="dia" tick={{ fontSize: esMovil ? 9 : 11 }} interval={esMovil ? 1 : 0} />
+                    <YAxis tickFormatter={fmtEje} tick={{ fontSize: esMovil ? 10 : 11 }} width={esMovil ? 40 : 60} />
+                    <Tooltip
+                      content={({ active, payload }: any) => {
+                        if (!active || !payload || payload.length === 0) return null
+                        const f = payload[0].payload as (typeof datosAnual)[number]
+                        return (
+                          <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b]">
+                            <p className="font-semibold mb-1">Día {f.dia} de cada mes de {anioDiario}</p>
+                            {turnosAnual.filter(t => Number((f as any)[t.id]) > 0).map(t => (
+                              <p key={t.id}><span style={{ color: t.color }}>■</span> {t.nombre}: <span className="font-medium">{fmt(Number((f as any)[t.id]))}</span></p>
+                            ))}
+                            {f.total === 0 && <p className="text-gray-400">Sin ventas</p>}
+                            {f.total > 0 && <p className="font-semibold mt-1 pt-1 border-t border-gray-100">Total: {fmt(f.total)}</p>}
+                            <p className="text-gray-400">
+                              Suma de {f.meses} {f.meses === 1 ? 'mes' : 'meses'}{f.meses > 0 ? ` · promedio ${fmt(f.promedio)} por mes` : ''}
+                            </p>
+                          </div>
+                        )
+                      }}
+                    />
+                    <Legend
+                      content={() => (
+                        <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
+                          {turnosAnual.map(t => (
+                            <span key={t.id} className="flex items-center gap-1.5">
+                              <span className="w-3 h-3 rounded-sm inline-block" style={{ background: t.color }} />
+                              {t.nombre}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    />
+                    {turnosAnual.map((t, i) => (
+                      <Bar
+                        key={t.id}
+                        dataKey={t.id}
+                        name={t.nombre}
+                        stackId="anual"
+                        fill={t.color}
+                        radius={i === turnosAnual.length - 1 ? [3, 3, 0, 0] : undefined}
+                      />
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+                <p className="text-[11px] text-gray-400 mt-2">
+                  Arriba, lo vendido cada día del mes elegido (usá las flechas para cambiar de mes), por turno, igual que en el
+                  Dashboard. Abajo, para cada día del 1 al 31, la suma de ese mismo día en todos los meses de {anioDiario}: el
+                  día 1 es la suma de los días 1 de enero, febrero, marzo, etc. Cambia de año cuando elegís un mes de otro año.
+                  Pasá el mouse para ver cuántos meses se sumaron y el promedio por mes: los días 29, 30 y 31 suman menos meses,
+                  y los meses en curso solo cuentan hasta hoy. No incluye ventas mayoristas.
                 </p>
               </>
             )}
