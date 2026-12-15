@@ -881,16 +881,20 @@ export default function ReportesPage() {
     if (!mesDiarioSel) return []
     const [y, m] = mesDiarioSel.split('-').map(Number)
     const cantDias = new Date(y, m, 0).getDate()
-    return Array.from({ length: cantDias }, (_, i) => {
+    // Siempre 31 columnas (aunque el mes tenga menos días) para que cada día quede en la
+    // misma posición que en el gráfico de abajo; los días que no existen quedan vacíos.
+    return Array.from({ length: 31 }, (_, i) => {
       const dia = i + 1
-      const celdas = diaTurnoMes[mesDiarioSel] || {}
+      const existe = dia <= cantDias
+      const celdas = existe ? diaTurnoMes[mesDiarioSel] || {} : {}
       const manana = celdas[`${dia}-manana`] || 0
       const tarde = celdas[`${dia}-tarde`] || 0
       const web = celdas[`${dia}-web`] || 0
       const otro = celdas[`${dia}-otro`] || 0
       return {
         dia,
-        diaSemana: NOMBRES_DIA[(new Date(y, m - 1, dia).getDay() + 6) % 7],
+        existe,
+        diaSemana: existe ? NOMBRES_DIA[(new Date(y, m - 1, dia).getDay() + 6) % 7] : '',
         manana, tarde, web, otro,
         total: manana + tarde + web + otro,
       }
@@ -2020,6 +2024,7 @@ export default function ReportesPage() {
                       content={({ active, payload }: any) => {
                         if (!active || !payload || payload.length === 0) return null
                         const f = payload[0].payload as (typeof datosDiario)[number]
+                        if (!f.existe) return null
                         return (
                           <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b]">
                             <p className="font-semibold mb-1">{f.diaSemana} {f.dia}</p>
