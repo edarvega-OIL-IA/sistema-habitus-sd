@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import {
   BarChart, Bar, ComposedChart, LineChart, Line, XAxis, YAxis, CartesianGrid,
-  Tooltip, Legend, ResponsiveContainer, LabelList, ReferenceLine,
+  Tooltip, Legend, ResponsiveContainer, LabelList, ReferenceLine, Cell,
 } from 'recharts'
 import { TrendingUp, Percent, Calendar, ShoppingCart, Wallet, Layers, Tag, BarChart3, Store, CalendarDays, Receipt, Activity, ChevronLeft, ChevronRight, Archive, History } from 'lucide-react'
 import { ARTICULO_ENVIO_ID } from '@/lib/config'
@@ -144,9 +144,13 @@ const GRAFICOS = [
   { id: 'ticket', titulo: 'Ticket promedio', descripcion: 'Cantidad de ventas y ticket promedio por mes.', icono: Receipt },
   { id: 'hist_cover', titulo: 'Histórico Cover', descripcion: 'Ventas mes a mes de Cover, antes del sistema (nov 2024 – jun 2026).', icono: Archive },
   { id: 'hist_total', titulo: 'Histórico + sistema', descripcion: 'Ventas mes a mes de Cover y del sistema, en una sola serie.', icono: History },
+  { id: 'hist_anios', titulo: 'Año contra año', descripcion: 'Cada mes del año con una barra por año, para ver la evolución mes a mes entre años.', icono: Calendar },
 ]
 
 const NOMBRES_MES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+
+// Colores de las barras por año en "Año contra año": del más viejo (claro) al más nuevo (verde fuerte).
+const COLORES_ANIO = ['#b9bfc9', '#6B7280', '#00a19a', '#00615d', '#D97706']
 
 // 'YYYY-MM' -> 'Nov 2024' / 'Nov 24'
 function etiquetaMes(mes: string) {
@@ -1047,6 +1051,30 @@ export default function ReportesPage() {
       mesesSistema: sis.length,
     }
   }, [datosHistSistema])
+
+  // Año contra año: una fila por mes del año (Ene a Dic) y una columna por año (`a<año>`).
+  // Sale de la misma serie Cover + sistema, así cada mes viene de una sola fuente.
+  const { datosAnios, seriesAnios, mesCorrienteStr } = useMemo(() => {
+    const valores = new Map<string, number>()
+    datosHistSistema.forEach(f => valores.set(f.mes, f.historico ?? f.sistema ?? 0))
+    const anios = [...new Set(datosHistSistema.map(f => f.mes.slice(0, 4)))].sort()
+    const filas = NOMBRES_MES.map((nombre, i) => {
+      const fila: Record<string, string | number | undefined> = { mesNum: i + 1, label: nombre }
+      anios.forEach(a => { fila[`a${a}`] = valores.get(`${a}-${String(i + 1).padStart(2, '0')}`) })
+      return fila
+    })
+    const series = anios.map((a, idx) => {
+      const delAnio = datosHistSistema.filter(f => f.mes.startsWith(a))
+      return {
+        anio: a,
+        key: `a${a}`,
+        color: COLORES_ANIO[idx % COLORES_ANIO.length],
+        total: delAnio.reduce((acc, f) => acc + (f.historico ?? f.sistema ?? 0), 0),
+        meses: delAnio.length,
+      }
+    })
+    return { datosAnios: filas, seriesAnios: series, mesCorrienteStr: datos[mesActualIdx]?.mes }
+  }, [datosHistSistema, datos, mesActualIdx])
 
   const puedeRetroceder = inicio > 0
   const puedeAvanzar = inicio < inicioMax
@@ -2390,6 +2418,92 @@ export default function ReportesPage() {
                   Gris: ventas de Cover (respaldo, nov 2024 a jun 2026). Verde: ventas del sistema (sin anuladas ni mayoristas),
                   desde que empezó a usarse. Cada mes sale de una sola fuente, así no se duplica nada. El mes en curso está a
                   medias. Este gráfico muestra todo el período y no cambia con las flechas de arriba.
+                </p>
+              </>
+            )}
+          </div>
+          )}
+
+          {/* Año contra año: cada mes del año, una barra por año */}
+          {abiertos.includes('hist_anios') && (
+          <div style={{ order: abiertos.indexOf('hist_anios') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+            <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-gray-400" />
+              Año contra año: ventas de cada mes
+            </h2>
+            {seriesAnios.length === 0 ? (
+              <p className="text-sm text-gray-400 py-6 text-center">Todavía no hay ventas.</p>
+            ) : (
+              <>
+                <ResponsiveContainer width="100%" height={altoGrafico}>
+                  <BarChart data={datosAnios} margin={margenGrafico} barGap={esMovil ? 1 : 2} barCategoryGap={esMovil ? '12%' : '14%'}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey="label" tick={{ fontSize: esMovil ? 10 : 12 }} interval={0} />
+                    <YAxis tickFormatter={fmtEje} tick={{ fontSize: esMovil ? 10 : 11 }} width={esMovil ? 40 : 60} />
+                    <Tooltip
+                      content={({ active, payload, label }: any) => {
+                        if (!active || !payload || payload.length === 0) return null
+                        const f = payload[0].payload as Record<string, string | number | undefined>
+                        const mm = String(f.mesNum).padStart(2, '0')
+                        const lineas = seriesAnios
+                          .map((sa, i) => {
+                            const v = f[sa.key]
+                            const prev = i > 0 ? f[seriesAnios[i - 1].key] : undefined
+                            return { sa, v: v === undefined ? undefined : Number(v), prev: prev === undefined ? undefined : Number(prev) }
+                          })
+                          .filter(l => l.v !== undefined)
+                        return (
+                          <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b]">
+                            <p className="font-semibold mb-1">{label}</p>
+                            {lineas.length === 0 && <p className="text-gray-400">Sin datos</p>}
+                            {lineas.map(({ sa, v, prev }) => (
+                              <p key={sa.key}>
+                                <span style={{ color: sa.color }}>■</span> {sa.anio}: <span className="font-medium">{fmt(v as number)}</span>
+                                {prev !== undefined && prev > 0 && (
+                                  <span className={(v as number) >= prev ? 'text-green-600' : 'text-red-600'}>
+                                    {' '}· {(v as number) >= prev ? '+' : ''}{fmtPct((((v as number) - prev) / prev) * 100)} vs {Number(sa.anio) - 1}
+                                  </span>
+                                )}
+                                {`${sa.anio}-${mm}` === mesCorrienteStr && <span className="text-gray-400"> · mes en curso, a medias</span>}
+                              </p>
+                            ))}
+                          </div>
+                        )
+                      }}
+                    />
+                    <Legend
+                      content={() => (
+                        <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
+                          {seriesAnios.map(sa => (
+                            <span key={sa.key} className="flex items-center gap-1.5">
+                              <span className="w-3 h-3 rounded-sm inline-block" style={{ background: sa.color }} />
+                              {sa.anio}
+                              <span className="text-gray-400">({fmt(sa.total)} · {sa.meses} {sa.meses === 1 ? 'mes' : 'meses'})</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    />
+                    {seriesAnios.map(sa => (
+                      <Bar key={sa.key} dataKey={sa.key} name={sa.anio} fill={sa.color} radius={[3, 3, 0, 0]}>
+                        {datosAnios.map(f => (
+                          <Cell
+                            key={String(f.mesNum)}
+                            fill={sa.color}
+                            fillOpacity={`${sa.anio}-${String(f.mesNum).padStart(2, '0')}` === mesCorrienteStr ? 0.45 : 1}
+                          />
+                        ))}
+                        {!esMovil && <LabelList dataKey={sa.key} position="top" formatter={(v: any) => (v ? fmtEje(v) : '')} style={{ fontSize: 9, fill: '#3c3c3b' }} />}
+                      </Bar>
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+                <p className="text-[11px] text-gray-400 mt-2">
+                  Cada mes del año tiene una barra por año, de la más vieja (clara) a la más nueva (verde), para comparar cómo
+                  evolucionó ese mismo mes. Los datos son los de Cover hasta jun 2026 y los del sistema desde jul 2026. Los
+                  meses que todavía no existen quedan vacíos (el historial arranca en nov 2024) y el mes en curso se ve más
+                  claro porque está a medias. Pasá el mouse para ver la variación contra el mismo mes del año anterior. Este
+                  gráfico muestra todo el período y no cambia con las flechas de arriba.
                 </p>
               </>
             )}
