@@ -393,6 +393,28 @@ export default function ComprasPage() {
         </p>
       </div>
 
+      {/* Totales — siempre visibles, arriba del listado (como en Movimientos) */}
+      <div className="bg-white rounded-lg border border-gray-200 p-4 mb-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+            <p className="text-xs text-gray-600 font-medium mb-1">Subtotal artículos</p>
+            <p className="text-2xl font-bold text-[#3c3c3b]">{fmt(totalSubtotal)}</p>
+          </div>
+          <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+            <p className="text-xs text-gray-600 font-medium mb-1">Flete</p>
+            <p className="text-2xl font-bold text-[#3c3c3b]">{fmt(totalFlete)}</p>
+          </div>
+          <div className="bg-[#00a19a]/10 rounded-lg p-4 border border-[#00a19a]/30">
+            <p className="text-xs text-[#00a19a] font-medium mb-1">Total</p>
+            <p className="text-2xl font-bold text-[#00a19a]">{fmt(totalGeneral)}</p>
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-gray-500">
+          Suma de {ordenesContables.length} {ordenesContables.length === 1 ? 'orden' : 'órdenes'}
+          {cantAnuladas > 0 && ` (sin ${cantAnuladas} ${cantAnuladas === 1 ? 'anulada' : 'anuladas'})`}
+        </p>
+      </div>
+
       {/* Listado */}
       {ordenesFiltradas.length === 0 ? (
         <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
@@ -579,20 +601,6 @@ export default function ComprasPage() {
                 </div>
               )
             })}
-          </div>
-          {/* Totales de las columnas */}
-          <div className="flex items-center px-4 py-3 gap-3 bg-gray-50 border-t border-gray-200">
-            <span className="flex-1 text-xs font-semibold text-gray-600">
-              Totales · {ordenesContables.length} {ordenesContables.length === 1 ? 'orden' : 'órdenes'}
-              {cantAnuladas > 0 && (
-                <span className="font-normal text-gray-400"> (sin {cantAnuladas} {cantAnuladas === 1 ? 'anulada' : 'anuladas'})</span>
-              )}
-            </span>
-            <span className="w-28 text-right text-xs font-semibold text-[#3c3c3b]">{fmt(totalSubtotal)}</span>
-            <span className="w-24 text-right text-xs font-semibold text-[#3c3c3b]">{fmt(totalFlete)}</span>
-            <span className="w-32 text-right text-sm font-bold text-[#00a19a]">{fmt(totalGeneral)}</span>
-            <span className="w-24" />
-            <span className="w-28" />
           </div>
         </div>
       )}
