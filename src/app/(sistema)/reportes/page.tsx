@@ -6,7 +6,7 @@ import {
   BarChart, Bar, ComposedChart, LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, LabelList, ReferenceLine,
 } from 'recharts'
-import { TrendingUp, Percent, Calendar, ShoppingCart, Wallet, Layers, Tag, BarChart3, Store, CalendarDays, Receipt, Activity, ChevronLeft, ChevronRight } from 'lucide-react'
+import { TrendingUp, Percent, Calendar, ShoppingCart, Wallet, Layers, Tag, BarChart3, Store, CalendarDays, Receipt, Activity, ChevronLeft, ChevronRight, Archive, History } from 'lucide-react'
 import { ARTICULO_ENVIO_ID } from '@/lib/config'
 
 interface MesData {
@@ -28,6 +28,18 @@ interface MesData {
 const COLOR_T1 = '#7fd4cf' // días 1 a 10
 const COLOR_T2 = '#00a19a' // días 11 a 20
 const COLOR_T3 = '#00615d' // días 21 a fin de mes
+
+// Histórico: barras de Cover (antes del sistema) en gris; las del sistema en el verde de marca.
+const COLOR_HISTORICO = '#6B7280'
+const COLOR_SISTEMA = '#00a19a'
+
+// Una fila de la tabla `historico_ventas_mensual` (ventas de Cover, ya agregadas por mes).
+interface MesHistorico {
+  mes: string      // 'YYYY-MM'
+  tickets: number
+  unidades: number
+  ventas: number
+}
 
 // Compras mensuales por proveedor: una fila por mes con una columna numérica
 // por proveedor (clave `p<id>`), más el total del mes.
@@ -130,9 +142,21 @@ const GRAFICOS = [
   { id: 'semana', titulo: 'Ventas por día y turno', descripcion: 'Promedio vendido cada día de la semana, por turno.', icono: CalendarDays },
   { id: 'diario', titulo: 'Ventas por día del mes', descripcion: 'Ventas de cada día del mes y acumulado del año por día del mes.', icono: Activity },
   { id: 'ticket', titulo: 'Ticket promedio', descripcion: 'Cantidad de ventas y ticket promedio por mes.', icono: Receipt },
+  { id: 'hist_cover', titulo: 'Histórico Cover', descripcion: 'Ventas mes a mes de Cover, antes del sistema (nov 2024 – jun 2026).', icono: Archive },
+  { id: 'hist_total', titulo: 'Histórico + sistema', descripcion: 'Ventas mes a mes de Cover y del sistema, en una sola serie.', icono: History },
 ]
 
 const NOMBRES_MES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+
+// 'YYYY-MM' -> 'Nov 2024' / 'Nov 24'
+function etiquetaMes(mes: string) {
+  const [y, m] = mes.split('-').map(Number)
+  return `${NOMBRES_MES[m - 1]} ${y}`
+}
+function etiquetaMesCorto(mes: string) {
+  const [y, m] = mes.split('-').map(Number)
+  return `${NOMBRES_MES[m - 1]} ${String(y).slice(2)}`
+}
 
 // Supabase devuelve como máximo 1.000 filas por consulta: se pide por páginas
 // (siempre con .order() estable para que las páginas no se pisen).
@@ -191,6 +215,8 @@ export default function ReportesPage() {
   const [diaTurnoMes, setDiaTurnoMes] = useState<Record<string, Record<string, number>>>({})
   const [mesDiario, setMesDiario] = useState<string | null>(null)
   const [rangoVentas, setRangoVentas] = useState<{ desde: string; hasta: string } | null>(null)
+  // Histórico de Cover (tabla independiente `historico_ventas_mensual`)
+  const [historico, setHistorico] = useState<MesHistorico[]>([])
 
   // Celular = ancho < 640px (breakpoint `sm` de Tailwind). En celular los
   // gráficos muestran menos meses, etiquetas compactas y sin rotar, para que
@@ -247,6 +273,23 @@ export default function ReportesPage() {
     setError(null)
     try {
       const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+
+      // Histórico de Cover: tabla independiente. Si falla, no se rompen los demás reportes.
+      const { data: histRows, error: histError } = await supabase
+        .from('historico_ventas_mensual')
+        .select('mes, tickets, unidades, ventas')
+        .order('mes', { ascending: true })
+      if (histError) {
+        console.warn('No se pudo leer historico_ventas_mensual:', histError)
+        setHistorico([])
+      } else {
+        setHistorico((histRows || []).map((h: any) => ({
+          mes: String(h.mes).slice(0, 7),
+          tickets: Number(h.tickets || 0),
+          unidades: Number(h.unidades || 0),
+          ventas: Number(h.ventas || 0),
+        })))
+      }
 
       // Rango: desde la primera venta real del sistema hasta hoy
       const { data: primeraVenta, error: primeraVentaError } = await supabase
@@ -938,6 +981,72 @@ export default function ReportesPage() {
     () => TURNOS.filter(t => datosAnual.some(d => Number((d as any)[t.id]) > 0)),
     [datosAnual]
   )
+
+  // Histórico de Cover (solo lo anterior al sistema), con etiquetas y ticket promedio.
+  const datosHistCover = useMemo(() => historico.map(h => ({
+    mes: h.mes,
+    label: etiquetaMes(h.mes),
+    labelCorto: etiquetaMesCorto(h.mes),
+    ventas: h.ventas,
+    tickets: h.tickets,
+    unidades: h.unidades,
+    ticket: h.tickets > 0 ? h.ventas / h.tickets : undefined,
+  })), [historico])
+
+  const resumenHistorico = useMemo(() => {
+    const total = historico.reduce((a, h) => a + h.ventas, 0)
+    const mejor = historico.reduce<MesHistorico | null>((m, h) => (!m || h.ventas > m.ventas ? h : m), null)
+    const porAnio = new Map<string, { total: number; meses: number }>()
+    historico.forEach(h => {
+      const y = h.mes.slice(0, 4)
+      const a = porAnio.get(y) || { total: 0, meses: 0 }
+      a.total += h.ventas
+      a.meses += 1
+      porAnio.set(y, a)
+    })
+    return {
+      total,
+      promedio: historico.length > 0 ? total / historico.length : 0,
+      mejor,
+      porAnio: [...porAnio.entries()].map(([anio, v]) => ({ anio, ...v })),
+    }
+  }, [historico])
+
+  // Serie continua: meses de Cover (columna `historico`) + meses del sistema (columna `sistema`).
+  // Cada mes sale de una sola fuente: si Cover ya lo cubre, el sistema no se suma (evita duplicar).
+  const datosHistSistema = useMemo(() => {
+    const ultimoCover = historico.length > 0 ? historico[historico.length - 1].mes : ''
+    const filas: {
+      mes: string; label: string; labelCorto: string
+      historico?: number; sistema?: number; tickets: number
+      fuente: 'Cover' | 'Sistema'; enCurso: boolean
+    }[] = historico.map(h => ({
+      mes: h.mes, label: etiquetaMes(h.mes), labelCorto: etiquetaMesCorto(h.mes),
+      historico: h.ventas, tickets: h.tickets, fuente: 'Cover', enCurso: false,
+    }))
+    const mesCorriente = datos[mesActualIdx]?.mes
+    datos.slice(0, mesActualIdx + 1).forEach(d => {
+      if (d.mes <= ultimoCover) return
+      const c = canalMes[d.mes]
+      filas.push({
+        mes: d.mes, label: d.label, labelCorto: d.labelCorto,
+        sistema: d.ventas, tickets: (c?.local.cant || 0) + (c?.web.cant || 0),
+        fuente: 'Sistema', enCurso: d.mes === mesCorriente,
+      })
+    })
+    return filas
+  }, [historico, datos, mesActualIdx, canalMes])
+
+  const resumenHistSistema = useMemo(() => {
+    const cover = datosHistSistema.filter(f => f.fuente === 'Cover')
+    const sis = datosHistSistema.filter(f => f.fuente === 'Sistema')
+    return {
+      totalCover: cover.reduce((a, f) => a + (f.historico || 0), 0),
+      mesesCover: cover.length,
+      totalSistema: sis.reduce((a, f) => a + (f.sistema || 0), 0),
+      mesesSistema: sis.length,
+    }
+  }, [datosHistSistema])
 
   const puedeRetroceder = inicio > 0
   const puedeAvanzar = inicio < inicioMax
@@ -2127,6 +2236,160 @@ export default function ReportesPage() {
                   día 1 es la suma de los días 1 de enero, febrero, marzo, etc. Cambia de año cuando elegís un mes de otro año.
                   Pasá el mouse para ver cuántos meses se sumaron y el promedio por mes: los días 29, 30 y 31 suman menos meses,
                   y los meses en curso solo cuentan hasta hoy. No incluye ventas mayoristas.
+                </p>
+              </>
+            )}
+          </div>
+          )}
+
+          {/* Histórico Cover (antes del sistema) */}
+          {abiertos.includes('hist_cover') && (
+          <div style={{ order: abiertos.indexOf('hist_cover') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+            <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
+              <Archive className="w-4 h-4 text-gray-400" />
+              Ventas históricas de Cover{historico.length > 0 ? ` — ${etiquetaMes(historico[0].mes)} a ${etiquetaMes(historico[historico.length - 1].mes)}` : ''}
+            </h2>
+            {historico.length === 0 ? (
+              <p className="text-sm text-gray-400 py-6 text-center">Todavía no hay histórico cargado.</p>
+            ) : (
+              <>
+                <div className="text-xs text-[#3c3c3b] mb-2 space-y-0.5">
+                  <p>
+                    Total: <span className="font-semibold">{fmt(resumenHistorico.total)}</span>
+                    {' '}· Promedio mensual: <span className="font-semibold">{fmt(resumenHistorico.promedio)}</span>
+                    {resumenHistorico.mejor && (
+                      <> · Mejor mes: <span className="font-semibold">{etiquetaMes(resumenHistorico.mejor.mes)}</span> ({fmt(resumenHistorico.mejor.ventas)})</>
+                    )}
+                  </p>
+                  <p className="text-gray-500">
+                    {resumenHistorico.porAnio.map(a => `${a.anio}: ${fmt(a.total)} (${a.meses} ${a.meses === 1 ? 'mes' : 'meses'})`).join(' · ')}
+                  </p>
+                </div>
+                <ResponsiveContainer width="100%" height={altoGrafico}>
+                  <BarChart data={datosHistCover} margin={margenGrafico} barCategoryGap={esMovil ? '12%' : '15%'}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis
+                      dataKey={esMovil ? 'labelCorto' : 'label'}
+                      tick={{ fontSize: esMovil ? 10 : 11 }}
+                      interval={esMovil ? 2 : 0}
+                      angle={esMovil ? 0 : -35}
+                      textAnchor={esMovil ? 'middle' : 'end'}
+                      height={esMovil ? 28 : 60}
+                    />
+                    <YAxis tickFormatter={fmtEje} tick={{ fontSize: esMovil ? 10 : 11 }} width={esMovil ? 40 : 60} />
+                    <Tooltip
+                      content={({ active, payload, label }: any) => {
+                        if (!active || !payload || payload.length === 0) return null
+                        const f = payload[0].payload as (typeof datosHistCover)[number]
+                        return (
+                          <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b]">
+                            <p className="font-semibold mb-1">{label}</p>
+                            <p><span style={{ color: COLOR_HISTORICO }}>■</span> Vendido: <span className="font-medium">{fmt(f.ventas)}</span></p>
+                            <p className="text-gray-400">
+                              ≈ {fmtEtiqueta(f.tickets)} ventas · {fmtEtiqueta(f.unidades)} unidades
+                              {f.ticket !== undefined ? ` · ticket ${fmt(f.ticket)}` : ''}
+                            </p>
+                          </div>
+                        )
+                      }}
+                    />
+                    <Legend
+                      content={() => (
+                        <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-3 h-3 rounded-sm inline-block" style={{ background: COLOR_HISTORICO }} />
+                            Cover <span className="text-gray-400">({fmt(resumenHistorico.total)} en {historico.length} meses)</span>
+                          </span>
+                        </div>
+                      )}
+                    />
+                    <Bar dataKey="ventas" name="Ventas (Cover)" fill={COLOR_HISTORICO} radius={[3, 3, 0, 0]}>
+                      {!esMovil && <LabelList dataKey="ventas" position="top" formatter={fmtEje} style={{ fontSize: 10, fill: '#3c3c3b' }} />}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+                <p className="text-[11px] text-gray-400 mt-2">
+                  Ventas de Cover antes de usar este sistema, tomadas del respaldo de Cover (detalle de ventas por artículo):
+                  suma del precio total con IVA de cada línea, neto de notas de crédito. Incluye también las ventas que no se
+                  facturaron, por eso es más que el Libro IVA. La cantidad de ventas es aproximada (comprobantes distintos). Este
+                  gráfico muestra todo el período y no cambia con las flechas de arriba.
+                </p>
+              </>
+            )}
+          </div>
+          )}
+
+          {/* Histórico Cover + sistema */}
+          {abiertos.includes('hist_total') && (
+          <div style={{ order: abiertos.indexOf('hist_total') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+            <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
+              <History className="w-4 h-4 text-gray-400" />
+              Ventas mes a mes: Cover + sistema
+            </h2>
+            {datosHistSistema.length === 0 ? (
+              <p className="text-sm text-gray-400 py-6 text-center">Todavía no hay ventas.</p>
+            ) : (
+              <>
+                <p className="text-xs text-[#3c3c3b] mb-2">
+                  Cover: <span className="font-semibold">{fmt(resumenHistSistema.totalCover)}</span> ({resumenHistSistema.mesesCover} meses)
+                  {' '}· Sistema: <span className="font-semibold">{fmt(resumenHistSistema.totalSistema)}</span> ({resumenHistSistema.mesesSistema} {resumenHistSistema.mesesSistema === 1 ? 'mes' : 'meses'})
+                </p>
+                <ResponsiveContainer width="100%" height={altoGrafico}>
+                  <BarChart data={datosHistSistema} margin={margenGrafico} barCategoryGap={esMovil ? '12%' : '15%'}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis
+                      dataKey={esMovil ? 'labelCorto' : 'label'}
+                      tick={{ fontSize: esMovil ? 10 : 11 }}
+                      interval={esMovil ? 2 : 0}
+                      angle={esMovil ? 0 : -35}
+                      textAnchor={esMovil ? 'middle' : 'end'}
+                      height={esMovil ? 28 : 60}
+                    />
+                    <YAxis tickFormatter={fmtEje} tick={{ fontSize: esMovil ? 10 : 11 }} width={esMovil ? 40 : 60} />
+                    <Tooltip
+                      content={({ active, payload, label }: any) => {
+                        if (!active || !payload || payload.length === 0) return null
+                        const f = payload[0].payload as (typeof datosHistSistema)[number]
+                        const valor = f.fuente === 'Cover' ? f.historico : f.sistema
+                        const color = f.fuente === 'Cover' ? COLOR_HISTORICO : COLOR_SISTEMA
+                        return (
+                          <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b]">
+                            <p className="font-semibold mb-1">{label}</p>
+                            <p><span style={{ color }}>■</span> {f.fuente === 'Cover' ? 'Cover (histórico)' : 'Sistema'}: <span className="font-medium">{fmt(Number(valor || 0))}</span></p>
+                            <p className="text-gray-400">
+                              {f.fuente === 'Cover' ? '≈ ' : ''}{fmtEtiqueta(f.tickets)} ventas{f.enCurso ? ' · mes en curso, a medias' : ''}
+                            </p>
+                          </div>
+                        )
+                      }}
+                    />
+                    <Legend
+                      content={() => (
+                        <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-3 h-3 rounded-sm inline-block" style={{ background: COLOR_HISTORICO }} />
+                            Cover (histórico)
+                          </span>
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-3 h-3 rounded-sm inline-block" style={{ background: COLOR_SISTEMA }} />
+                            Sistema
+                          </span>
+                        </div>
+                      )}
+                    />
+                    {/* Dos columnas con el mismo stackId: cada mes tiene valor en una sola, así la barra queda centrada. */}
+                    <Bar dataKey="historico" name="Cover (histórico)" stackId="hist" fill={COLOR_HISTORICO} radius={[3, 3, 0, 0]}>
+                      {!esMovil && <LabelList dataKey="historico" position="top" formatter={(v: any) => (v ? fmtEje(v) : '')} style={{ fontSize: 10, fill: '#3c3c3b' }} />}
+                    </Bar>
+                    <Bar dataKey="sistema" name="Sistema" stackId="hist" fill={COLOR_SISTEMA} radius={[3, 3, 0, 0]}>
+                      {!esMovil && <LabelList dataKey="sistema" position="top" formatter={(v: any) => (v ? fmtEje(v) : '')} style={{ fontSize: 10, fill: '#3c3c3b' }} />}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+                <p className="text-[11px] text-gray-400 mt-2">
+                  Gris: ventas de Cover (respaldo, nov 2024 a jun 2026). Verde: ventas del sistema (sin anuladas ni mayoristas),
+                  desde que empezó a usarse. Cada mes sale de una sola fuente, así no se duplica nada. El mes en curso está a
+                  medias. Este gráfico muestra todo el período y no cambia con las flechas de arriba.
                 </p>
               </>
             )}
