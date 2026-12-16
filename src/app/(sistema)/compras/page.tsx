@@ -390,29 +390,26 @@ export default function ComprasPage() {
         </div>
         <p className="mt-3 text-xs text-gray-500">
           {ordenesFiltradas.length} {ordenesFiltradas.length === 1 ? 'orden' : 'órdenes'}
+          {cantAnuladas > 0 && ` · los totales no incluyen ${cantAnuladas === 1 ? 'la anulada' : `las ${cantAnuladas} anuladas`}`}
         </p>
       </div>
 
       {/* Totales — siempre visibles, arriba del listado (como en Movimientos) */}
-      <div className="bg-white rounded-lg border border-gray-200 p-4 mb-4">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
-            <p className="text-xs text-gray-600 font-medium mb-1">Subtotal artículos</p>
-            <p className="text-2xl font-bold text-[#3c3c3b]">{fmt(totalSubtotal)}</p>
+      <div className="bg-white rounded-lg border border-gray-200 p-3 mb-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-200">
+            <p className="text-xs text-gray-600 font-medium">Subtotal artículos</p>
+            <p className="text-lg font-bold text-[#3c3c3b]">{fmt(totalSubtotal)}</p>
           </div>
-          <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
-            <p className="text-xs text-gray-600 font-medium mb-1">Flete</p>
-            <p className="text-2xl font-bold text-[#3c3c3b]">{fmt(totalFlete)}</p>
+          <div className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-200">
+            <p className="text-xs text-gray-600 font-medium">Flete</p>
+            <p className="text-lg font-bold text-[#3c3c3b]">{fmt(totalFlete)}</p>
           </div>
-          <div className="bg-[#00a19a]/10 rounded-lg p-4 border border-[#00a19a]/30">
-            <p className="text-xs text-[#00a19a] font-medium mb-1">Total</p>
-            <p className="text-2xl font-bold text-[#00a19a]">{fmt(totalGeneral)}</p>
+          <div className="bg-[#00a19a]/10 rounded-lg px-3 py-2 border border-[#00a19a]/30">
+            <p className="text-xs text-[#00a19a] font-medium">Total</p>
+            <p className="text-lg font-bold text-[#00a19a]">{fmt(totalGeneral)}</p>
           </div>
         </div>
-        <p className="mt-3 text-xs text-gray-500">
-          Suma de {ordenesContables.length} {ordenesContables.length === 1 ? 'orden' : 'órdenes'}
-          {cantAnuladas > 0 && ` (sin ${cantAnuladas} ${cantAnuladas === 1 ? 'anulada' : 'anuladas'})`}
-        </p>
       </div>
 
       {/* Listado */}
