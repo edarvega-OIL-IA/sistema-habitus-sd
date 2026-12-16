@@ -56,8 +56,12 @@ export default function ComprasPage() {
   const [confirmandoAnular, setConfirmandoAnular] = useState<number | null>(null)
 
   // Filtros
-  const [estadoFiltro, setEstadoFiltro] = useState('Borrador')
+  const [estadoFiltro, setEstadoFiltro] = useState('todos')
   const [proveedorFiltro, setProveedorFiltro] = useState('todos')
+  // Período: igual que en Movimientos (Mes y Año con flechas, Libre con fechas, Todos).
+  // Arranca en el mes en curso.
+  const [modoPeriodo, setModoPeriodo] = useState<'mes' | 'anio' | 'libre' | 'todos'>('mes')
+  const [fechaRef, setFechaRef] = useState<Date>(new Date())
   const [fechaDesde, setFechaDesde] = useState('')
   const [fechaHasta, setFechaHasta] = useState('')
   const [errFechaDesde, setErrFechaDesde] = useState(false)
@@ -201,13 +205,67 @@ export default function ComprasPage() {
     setEditandoComprobante(orden.id)
   }
 
+  // Rango de fechas según el modo de período (mismo criterio que Movimientos)
+  function getDesdeHasta() {
+    if (modoPeriodo === 'todos') return { desde: '', hasta: '' }
+    if (modoPeriodo === 'libre') return { desde: fechaDesde, hasta: fechaHasta }
+    const y = fechaRef.getFullYear()
+    const m = fechaRef.getMonth()
+    if (modoPeriodo === 'mes') {
+      const ultimo = new Date(y, m + 1, 0).getDate()
+      return {
+        desde: `${y}-${String(m + 1).padStart(2, '0')}-01`,
+        hasta: `${y}-${String(m + 1).padStart(2, '0')}-${String(ultimo).padStart(2, '0')}`,
+      }
+    }
+    return { desde: `${y}-01-01`, hasta: `${y}-12-31` }
+  }
+
+  function avanzar() {
+    const d = new Date(fechaRef)
+    if (modoPeriodo === 'mes') d.setMonth(d.getMonth() + 1)
+    else if (modoPeriodo === 'anio') d.setFullYear(d.getFullYear() + 1)
+    setFechaRef(d)
+  }
+
+  function retroceder() {
+    const d = new Date(fechaRef)
+    if (modoPeriodo === 'mes') d.setMonth(d.getMonth() - 1)
+    else if (modoPeriodo === 'anio') d.setFullYear(d.getFullYear() - 1)
+    setFechaRef(d)
+  }
+
+  function labelFechaRef() {
+    if (modoPeriodo === 'mes') return fechaRef.toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' })
+    if (modoPeriodo === 'anio') return fechaRef.getFullYear().toString()
+    return ''
+  }
+
+  // Al pasar a "Libre" (con el botón o editando una fecha) se parte del rango que se estaba viendo.
+  function pasarALibre() {
+    if (modoPeriodo === 'libre') return
+    const { desde, hasta } = getDesdeHasta()
+    setFechaDesde(desde)
+    setFechaHasta(hasta)
+    setModoPeriodo('libre')
+  }
+
+  const { desde, hasta } = getDesdeHasta()
+
   const ordenesFiltradas = ordenes.filter(o => {
     if (estadoFiltro !== 'todos' && o.estados_orden_compra?.nombre !== estadoFiltro) return false
     if (proveedorFiltro !== 'todos' && o.proveedor_id?.toString() !== proveedorFiltro) return false
-    if (fechaDesde && o.fecha_orden < fechaDesde) return false
-    if (fechaHasta && o.fecha_orden > fechaHasta) return false
+    if (desde && o.fecha_orden < desde) return false
+    if (hasta && o.fecha_orden > hasta) return false
     return true
   })
+
+  // Totales de las columnas: las órdenes anuladas no suman.
+  const ordenesContables = ordenesFiltradas.filter(o => o.estado_orden_compra_id !== 3)
+  const cantAnuladas = ordenesFiltradas.length - ordenesContables.length
+  const totalSubtotal = ordenesContables.reduce((a, o) => a + (o.subtotal || 0), 0)
+  const totalFlete = ordenesContables.reduce((a, o) => a + (o.flete_monto || 0), 0)
+  const totalGeneral = ordenesContables.reduce((a, o) => a + (o.total || 0), 0)
 
   const fmt = (n: number) => '$' + n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
@@ -240,7 +298,79 @@ export default function ComprasPage() {
           <Filter className="w-4 h-4 text-gray-500" />
           <h2 className="text-sm font-semibold text-gray-700">Filtros</h2>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        {/* Fila 1: período (igual que Movimientos) */}
+        <div className="flex flex-wrap items-center gap-2 mb-4">
+          {(['mes', 'anio', 'libre'] as const).map(m => (
+            <div key={m} className="flex items-center">
+              {m !== 'libre' && modoPeriodo === m && (
+                <button onClick={retroceder}
+                  className="w-7 h-7 flex items-center justify-center rounded-l border border-r-0 border-gray-300 hover:bg-gray-100 text-gray-600 text-sm">
+                  ‹
+                </button>
+              )}
+              <button
+                onClick={() => (m === 'libre' ? pasarALibre() : setModoPeriodo(m))}
+                className={`px-3 py-1.5 text-sm font-medium border transition-colors ${
+                  modoPeriodo === m
+                    ? 'bg-[#00a19a] text-white border-[#00a19a]'
+                    : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
+                } ${m !== 'libre' && modoPeriodo === m ? '' : 'rounded'}`}
+              >
+                {modoPeriodo === m && m !== 'libre' ? labelFechaRef() : m === 'mes' ? 'Mes' : m === 'anio' ? 'Año' : 'Libre'}
+              </button>
+              {m !== 'libre' && modoPeriodo === m && (
+                <button onClick={avanzar}
+                  className="w-7 h-7 flex items-center justify-center rounded-r border border-l-0 border-gray-300 hover:bg-gray-100 text-gray-600 text-sm">
+                  ›
+                </button>
+              )}
+            </div>
+          ))}
+          <button
+            onClick={() => { setModoPeriodo('todos'); setFechaDesde(''); setFechaHasta(''); setFechaRef(new Date()) }}
+            className={`px-3 py-1.5 text-sm font-medium border rounded transition-colors ${
+              modoPeriodo === 'todos'
+                ? 'bg-[#00a19a] text-white border-[#00a19a]'
+                : 'bg-white text-gray-500 border-gray-300 hover:bg-gray-50'
+            }`}
+          >
+            Todos
+          </button>
+
+          {/* Fechas en la misma fila — solo cuando no es Todos */}
+          {modoPeriodo !== 'todos' && (
+            <div className="flex flex-col gap-1 ml-2">
+              <div className="flex items-center gap-2">
+                <input type="date" value={desde}
+                  onChange={e => { pasarALibre(); setFechaDesde(e.target.value) }}
+                  min={FECHA_MIN} max={fechaMax()}
+                  onBlur={e => {
+                    if (fechaFueraDeRango(e.target.value)) { setFechaDesde(''); setErrFechaDesde(true) }
+                    else setErrFechaDesde(false)
+                  }}
+                  className={`px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#00a19a] ${errFechaDesde && !fechaDesde && modoPeriodo === 'libre' ? 'border-red-500' : 'border-gray-300'}`} />
+                <span className="text-gray-400 text-sm">—</span>
+                <input type="date" value={hasta}
+                  onChange={e => { pasarALibre(); setFechaHasta(e.target.value) }}
+                  min={FECHA_MIN} max={fechaMax()}
+                  onBlur={e => {
+                    if (fechaFueraDeRango(e.target.value)) { setFechaHasta(''); setErrFechaHasta(true) }
+                    else setErrFechaHasta(false)
+                  }}
+                  className={`px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#00a19a] ${errFechaHasta && !fechaHasta && modoPeriodo === 'libre' ? 'border-red-500' : 'border-gray-300'}`} />
+              </div>
+              {errFechaDesde && !fechaDesde && modoPeriodo === 'libre' && (
+                <p className="text-xs text-red-600">Desde: fecha fuera de rango, revisá el año</p>
+              )}
+              {errFechaHasta && !fechaHasta && modoPeriodo === 'libre' && (
+                <p className="text-xs text-red-600">Hasta: fecha fuera de rango, revisá el año</p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Fila 2: estado y proveedor */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Estado</label>
             <select value={estadoFiltro} onChange={e => setEstadoFiltro(e.target.value)}
@@ -257,32 +387,6 @@ export default function ComprasPage() {
               {proveedores.map(p => <option key={p.id} value={p.id.toString()}>{p.nombre_comercial}</option>)}
             </select>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Desde</label>
-            <input type="date" value={fechaDesde} onChange={e => setFechaDesde(e.target.value)}
-              min={FECHA_MIN} max={fechaMax()}
-              onBlur={e => {
-                if (fechaFueraDeRango(e.target.value)) { setFechaDesde(''); setErrFechaDesde(true) }
-                else setErrFechaDesde(false)
-              }}
-              className={`w-full px-3 py-2 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#00a19a] ${errFechaDesde && !fechaDesde ? 'border-red-500' : 'border-gray-300'}`} />
-            {errFechaDesde && !fechaDesde && (
-              <p className="mt-1 text-xs text-red-600">Fecha fuera de rango, revisá el año</p>
-            )}
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Hasta</label>
-            <input type="date" value={fechaHasta} onChange={e => setFechaHasta(e.target.value)}
-              min={FECHA_MIN} max={fechaMax()}
-              onBlur={e => {
-                if (fechaFueraDeRango(e.target.value)) { setFechaHasta(''); setErrFechaHasta(true) }
-                else setErrFechaHasta(false)
-              }}
-              className={`w-full px-3 py-2 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#00a19a] ${errFechaHasta && !fechaHasta ? 'border-red-500' : 'border-gray-300'}`} />
-            {errFechaHasta && !fechaHasta && (
-              <p className="mt-1 text-xs text-red-600">Fecha fuera de rango, revisá el año</p>
-            )}
-          </div>
         </div>
         <p className="mt-3 text-xs text-gray-500">
           {ordenesFiltradas.length} {ordenesFiltradas.length === 1 ? 'orden' : 'órdenes'}
@@ -298,6 +402,15 @@ export default function ComprasPage() {
         </div>
       ) : (
         <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+          {/* Encabezado de columnas (mismos anchos que cada fila) */}
+          <div className="flex items-center px-4 py-2 gap-3 bg-gray-50 border-b border-gray-100 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+            <span className="flex-1" />
+            <span className="w-28 text-right">Subtotal</span>
+            <span className="w-24 text-right">Flete</span>
+            <span className="w-32 text-right">Total</span>
+            <span className="w-24" />
+            <span className="w-28" />
+          </div>
           <div className="divide-y divide-gray-100">
             {ordenesFiltradas.map(orden => {
               const abierta = expandida === orden.id
@@ -466,6 +579,20 @@ export default function ComprasPage() {
                 </div>
               )
             })}
+          </div>
+          {/* Totales de las columnas */}
+          <div className="flex items-center px-4 py-3 gap-3 bg-gray-50 border-t border-gray-200">
+            <span className="flex-1 text-xs font-semibold text-gray-600">
+              Totales · {ordenesContables.length} {ordenesContables.length === 1 ? 'orden' : 'órdenes'}
+              {cantAnuladas > 0 && (
+                <span className="font-normal text-gray-400"> (sin {cantAnuladas} {cantAnuladas === 1 ? 'anulada' : 'anuladas'})</span>
+              )}
+            </span>
+            <span className="w-28 text-right text-xs font-semibold text-[#3c3c3b]">{fmt(totalSubtotal)}</span>
+            <span className="w-24 text-right text-xs font-semibold text-[#3c3c3b]">{fmt(totalFlete)}</span>
+            <span className="w-32 text-right text-sm font-bold text-[#00a19a]">{fmt(totalGeneral)}</span>
+            <span className="w-24" />
+            <span className="w-28" />
           </div>
         </div>
       )}
