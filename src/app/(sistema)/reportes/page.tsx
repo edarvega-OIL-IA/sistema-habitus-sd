@@ -39,6 +39,15 @@ interface MesHistorico {
   tickets: number
   unidades: number
   ventas: number
+  nota?: string
+}
+
+// Notas de la tabla que se muestran en los gráficos: meses parciales y meses anteriores a la apertura del local.
+function notaVisible(nota?: string) {
+  return nota && /^(Mes parcial|Antes de abrir)/.test(nota) ? nota : undefined
+}
+function esMesParcial(nota?: string) {
+  return !!nota && nota.startsWith('Mes parcial')
 }
 
 // Compras mensuales por proveedor: una fila por mes con una columna numérica
@@ -281,7 +290,7 @@ export default function ReportesPage() {
       // Histórico de Cover: tabla independiente. Si falla, no se rompen los demás reportes.
       const { data: histRows, error: histError } = await supabase
         .from('historico_ventas_mensual')
-        .select('mes, tickets, unidades, ventas')
+        .select('mes, tickets, unidades, ventas, nota')
         .order('mes', { ascending: true })
       if (histError) {
         console.warn('No se pudo leer historico_ventas_mensual:', histError)
@@ -292,6 +301,7 @@ export default function ReportesPage() {
           tickets: Number(h.tickets ?? 0),
           unidades: Number(h.unidades || 0),
           ventas: Number(h.ventas || 0),
+          nota: h.nota ?? undefined,
         })))
       }
 
@@ -995,6 +1005,8 @@ export default function ReportesPage() {
     tickets: h.tickets,
     unidades: h.unidades,
     ticket: h.tickets > 0 ? h.ventas / h.tickets : undefined,
+    nota: notaVisible(h.nota),
+    parcial: esMesParcial(h.nota),
   })), [historico])
 
   const resumenHistorico = useMemo(() => {
@@ -1023,10 +1035,11 @@ export default function ReportesPage() {
     const filas: {
       mes: string; label: string; labelCorto: string
       historico?: number; sistema?: number; tickets: number
-      fuente: 'Histórico' | 'Sistema'; enCurso: boolean
+      fuente: 'Histórico' | 'Sistema'; enCurso: boolean; nota?: string; parcial: boolean
     }[] = historico.map(h => ({
       mes: h.mes, label: etiquetaMes(h.mes), labelCorto: etiquetaMesCorto(h.mes),
       historico: h.ventas, tickets: h.tickets, fuente: 'Histórico', enCurso: false,
+      nota: notaVisible(h.nota), parcial: esMesParcial(h.nota),
     }))
     const mesCorriente = datos[mesActualIdx]?.mes
     datos.slice(0, mesActualIdx + 1).forEach(d => {
@@ -1035,7 +1048,7 @@ export default function ReportesPage() {
       filas.push({
         mes: d.mes, label: d.label, labelCorto: d.labelCorto,
         sistema: d.ventas, tickets: (c?.local.cant || 0) + (c?.web.cant || 0),
-        fuente: 'Sistema', enCurso: d.mes === mesCorriente,
+        fuente: 'Sistema', enCurso: d.mes === mesCorriente, parcial: false,
       })
     })
     return filas
@@ -1054,7 +1067,7 @@ export default function ReportesPage() {
 
   // Año contra año: una fila por mes del año (Ene a Dic) y una columna por año (`a<año>`).
   // Sale de la misma serie Cover + sistema, así cada mes viene de una sola fuente.
-  const { datosAnios, seriesAnios, mesCorrienteStr } = useMemo(() => {
+  const { datosAnios, seriesAnios, mesCorrienteStr, notasMes, parcialesMes } = useMemo(() => {
     const valores = new Map<string, number>()
     datosHistSistema.forEach(f => valores.set(f.mes, f.historico ?? f.sistema ?? 0))
     const anios = [...new Set(datosHistSistema.map(f => f.mes.slice(0, 4)))].sort()
@@ -1073,8 +1086,15 @@ export default function ReportesPage() {
         meses: delAnio.length,
       }
     })
-    return { datosAnios: filas, seriesAnios: series, mesCorrienteStr: datos[mesActualIdx]?.mes }
-  }, [datosHistSistema, datos, mesActualIdx])
+    const notasMes: Record<string, string> = {}
+    const parcialesMes = new Set<string>()
+    historico.forEach(h => {
+      const n = notaVisible(h.nota)
+      if (n) notasMes[h.mes] = n
+      if (esMesParcial(h.nota)) parcialesMes.add(h.mes)
+    })
+    return { datosAnios: filas, seriesAnios: series, mesCorrienteStr: datos[mesActualIdx]?.mes, notasMes, parcialesMes }
+  }, [datosHistSistema, datos, mesActualIdx, historico])
 
   const puedeRetroceder = inicio > 0
   const puedeAvanzar = inicio < inicioMax
@@ -2318,6 +2338,7 @@ export default function ReportesPage() {
                               {f.unidades > 0 ? ` · ${fmtEtiqueta(f.unidades)} unidades` : ''}
                               {f.ticket !== undefined ? ` · ticket ${fmt(f.ticket)}` : ''}
                             </p>
+                            {f.nota && <p className="text-gray-400 mt-1">{f.nota}</p>}
                           </div>
                         )
                       }}
@@ -2333,6 +2354,9 @@ export default function ReportesPage() {
                       )}
                     />
                     <Bar dataKey="ventas" name="Ventas (histórico previo)" fill={COLOR_HISTORICO} radius={[3, 3, 0, 0]}>
+                      {datosHistCover.map(f => (
+                        <Cell key={f.mes} fill={COLOR_HISTORICO} fillOpacity={f.parcial ? 0.45 : 1} />
+                      ))}
                       {!esMovil && <LabelList dataKey="ventas" position="top" formatter={fmtEje} style={{ fontSize: 10, fill: '#3c3c3b' }} />}
                     </Bar>
                   </BarChart>
@@ -2342,7 +2366,7 @@ export default function ReportesPage() {
                   local y en la web, sin cantidad de ventas ni unidades). Desde el 15/11/2024 salen del respaldo de Cover (detalle
                   por artículo, precio total con IVA, neto de notas de crédito, incluye ventas sin factura). Pueden diferir un
                   poco de lo realmente vendido en los meses del Excel, por ejemplo ventas a cuenta corriente que no pasaron por
-                  la caja. Este gráfico muestra todo el período y no cambia con las flechas de arriba.
+                  la caja. Mayo 2024 se ve más claro porque el local abrió el 10/05. Este gráfico muestra todo el período y no cambia con las flechas de arriba.
                 </p>
               </>
             )}
@@ -2389,6 +2413,7 @@ export default function ReportesPage() {
                             <p className="text-gray-400">
                               {f.tickets > 0 ? `${f.fuente === 'Histórico' ? '≈ ' : ''}${fmtEtiqueta(f.tickets)} ventas` : 'sin dato de cantidad de ventas'}{f.enCurso ? ' · mes en curso, a medias' : ''}
                             </p>
+                            {f.nota && <p className="text-gray-400 mt-1">{f.nota}</p>}
                           </div>
                         )
                       }}
@@ -2409,6 +2434,9 @@ export default function ReportesPage() {
                     />
                     {/* Dos columnas con el mismo stackId: cada mes tiene valor en una sola, así la barra queda centrada. */}
                     <Bar dataKey="historico" name="Histórico previo" stackId="hist" fill={COLOR_HISTORICO} radius={[3, 3, 0, 0]}>
+                      {datosHistSistema.map(f => (
+                        <Cell key={f.mes} fill={COLOR_HISTORICO} fillOpacity={f.parcial ? 0.45 : 1} />
+                      ))}
                       {!esMovil && <LabelList dataKey="historico" position="top" formatter={(v: any) => (v ? fmtEje(v) : '')} style={{ fontSize: 10, fill: '#3c3c3b' }} />}
                     </Bar>
                     <Bar dataKey="sistema" name="Sistema" stackId="hist" fill={COLOR_SISTEMA} radius={[3, 3, 0, 0]}>
@@ -2419,7 +2447,7 @@ export default function ReportesPage() {
                 <p className="text-[11px] text-gray-400 mt-2">
                   Gris: ventas anteriores al sistema (Excel de caja desde mar 2024 hasta el 14/11/2024; Cover desde el 15/11/2024 hasta jun 2026). Verde: ventas del sistema (sin anuladas ni mayoristas),
                   desde que empezó a usarse. Cada mes sale de una sola fuente, así no se duplica nada. El mes en curso está a
-                  medias. Este gráfico muestra todo el período y no cambia con las flechas de arriba.
+                  medias, y mayo 2024 también (el local abrió el 10/05): ambos se ven más claros. Este gráfico muestra todo el período y no cambia con las flechas de arriba.
                 </p>
               </>
             )}
@@ -2467,6 +2495,7 @@ export default function ReportesPage() {
                                   </span>
                                 )}
                                 {`${sa.anio}-${mm}` === mesCorrienteStr && <span className="text-gray-400"> · mes en curso, a medias</span>}
+                                {notasMes[`${sa.anio}-${mm}`] && <span className="text-gray-400"> · {notasMes[`${sa.anio}-${mm}`]}</span>}
                               </p>
                             ))}
                           </div>
@@ -2492,7 +2521,7 @@ export default function ReportesPage() {
                           <Cell
                             key={String(f.mesNum)}
                             fill={sa.color}
-                            fillOpacity={`${sa.anio}-${String(f.mesNum).padStart(2, '0')}` === mesCorrienteStr ? 0.45 : 1}
+                            fillOpacity={(() => { const k = `${sa.anio}-${String(f.mesNum).padStart(2, '0')}`; return k === mesCorrienteStr || parcialesMes.has(k) ? 0.45 : 1 })()}
                           />
                         ))}
                         {!esMovil && <LabelList dataKey={sa.key} position="top" formatter={(v: any) => (v ? fmtEje(v) : '')} style={{ fontSize: 9, fill: '#3c3c3b' }} />}
@@ -2504,7 +2533,7 @@ export default function ReportesPage() {
                   Cada mes del año tiene una barra por año, de la más vieja (clara) a la más nueva (verde), para comparar cómo
                   evolucionó ese mismo mes. Los datos son el histórico previo (Excel de caja y Cover) hasta jun 2026 y los del sistema desde jul 2026. Los
                   meses sin datos quedan vacíos (el historial arranca en mar 2024) y el mes en curso se ve más
-                  claro porque está a medias. Pasá el mouse para ver la variación contra el mismo mes del año anterior. Este
+                  claro porque está a medias (igual que mayo 2024, cuando el local abrió el 10/05). Pasá el mouse para ver la variación contra el mismo mes del año anterior. Este
                   gráfico muestra todo el período y no cambia con las flechas de arriba.
                 </p>
               </>
