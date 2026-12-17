@@ -29,7 +29,7 @@ const COLOR_T1 = '#7fd4cf' // días 1 a 10
 const COLOR_T2 = '#00a19a' // días 11 a 20
 const COLOR_T3 = '#00615d' // días 21 a fin de mes
 
-// Histórico: barras de Cover (antes del sistema) en gris; las del sistema en el verde de marca.
+// Histórico: barras anteriores al sistema (Excel de caja + Cover) en gris; las del sistema en el verde de marca.
 const COLOR_HISTORICO = '#6B7280'
 const COLOR_SISTEMA = '#00a19a'
 
@@ -142,8 +142,8 @@ const GRAFICOS = [
   { id: 'semana', titulo: 'Ventas por día y turno', descripcion: 'Promedio vendido cada día de la semana, por turno.', icono: CalendarDays },
   { id: 'diario', titulo: 'Ventas por día del mes', descripcion: 'Ventas de cada día del mes y acumulado del año por día del mes.', icono: Activity },
   { id: 'ticket', titulo: 'Ticket promedio', descripcion: 'Cantidad de ventas y ticket promedio por mes.', icono: Receipt },
-  { id: 'hist_cover', titulo: 'Histórico Cover', descripcion: 'Ventas mes a mes de Cover, antes del sistema (nov 2024 – jun 2026).', icono: Archive },
-  { id: 'hist_total', titulo: 'Histórico + sistema', descripcion: 'Ventas mes a mes de Cover y del sistema, en una sola serie.', icono: History },
+  { id: 'hist_cover', titulo: 'Histórico previo', descripcion: 'Ventas mes a mes antes del sistema (Excel de caja y Cover, mar 2024 – jun 2026).', icono: Archive },
+  { id: 'hist_total', titulo: 'Histórico + sistema', descripcion: 'Ventas mes a mes del histórico previo y del sistema, en una sola serie.', icono: History },
   { id: 'hist_anios', titulo: 'Año contra año', descripcion: 'Cada mes del año con una barra por año, para ver la evolución mes a mes entre años.', icono: Calendar },
 ]
 
@@ -289,7 +289,7 @@ export default function ReportesPage() {
       } else {
         setHistorico((histRows || []).map((h: any) => ({
           mes: String(h.mes).slice(0, 7),
-          tickets: Number(h.tickets || 0),
+          tickets: Number(h.tickets ?? 0),
           unidades: Number(h.unidades || 0),
           ventas: Number(h.ventas || 0),
         })))
@@ -1023,10 +1023,10 @@ export default function ReportesPage() {
     const filas: {
       mes: string; label: string; labelCorto: string
       historico?: number; sistema?: number; tickets: number
-      fuente: 'Cover' | 'Sistema'; enCurso: boolean
+      fuente: 'Histórico' | 'Sistema'; enCurso: boolean
     }[] = historico.map(h => ({
       mes: h.mes, label: etiquetaMes(h.mes), labelCorto: etiquetaMesCorto(h.mes),
-      historico: h.ventas, tickets: h.tickets, fuente: 'Cover', enCurso: false,
+      historico: h.ventas, tickets: h.tickets, fuente: 'Histórico', enCurso: false,
     }))
     const mesCorriente = datos[mesActualIdx]?.mes
     datos.slice(0, mesActualIdx + 1).forEach(d => {
@@ -1042,7 +1042,7 @@ export default function ReportesPage() {
   }, [historico, datos, mesActualIdx, canalMes])
 
   const resumenHistSistema = useMemo(() => {
-    const cover = datosHistSistema.filter(f => f.fuente === 'Cover')
+    const cover = datosHistSistema.filter(f => f.fuente === 'Histórico')
     const sis = datosHistSistema.filter(f => f.fuente === 'Sistema')
     return {
       totalCover: cover.reduce((a, f) => a + (f.historico || 0), 0),
@@ -2275,7 +2275,7 @@ export default function ReportesPage() {
           <div style={{ order: abiertos.indexOf('hist_cover') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
               <Archive className="w-4 h-4 text-gray-400" />
-              Ventas históricas de Cover{historico.length > 0 ? ` — ${etiquetaMes(historico[0].mes)} a ${etiquetaMes(historico[historico.length - 1].mes)}` : ''}
+              Ventas históricas previas al sistema{historico.length > 0 ? ` — ${etiquetaMes(historico[0].mes)} a ${etiquetaMes(historico[historico.length - 1].mes)}` : ''}
             </h2>
             {historico.length === 0 ? (
               <p className="text-sm text-gray-400 py-6 text-center">Todavía no hay histórico cargado.</p>
@@ -2314,7 +2314,8 @@ export default function ReportesPage() {
                             <p className="font-semibold mb-1">{label}</p>
                             <p><span style={{ color: COLOR_HISTORICO }}>■</span> Vendido: <span className="font-medium">{fmt(f.ventas)}</span></p>
                             <p className="text-gray-400">
-                              ≈ {fmtEtiqueta(f.tickets)} ventas · {fmtEtiqueta(f.unidades)} unidades
+                              {f.tickets > 0 ? `≈ ${fmtEtiqueta(f.tickets)} ventas` : 'sin dato de cantidad de ventas'}
+                              {f.unidades > 0 ? ` · ${fmtEtiqueta(f.unidades)} unidades` : ''}
                               {f.ticket !== undefined ? ` · ticket ${fmt(f.ticket)}` : ''}
                             </p>
                           </div>
@@ -2326,21 +2327,22 @@ export default function ReportesPage() {
                         <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
                           <span className="flex items-center gap-1.5">
                             <span className="w-3 h-3 rounded-sm inline-block" style={{ background: COLOR_HISTORICO }} />
-                            Cover <span className="text-gray-400">({fmt(resumenHistorico.total)} en {historico.length} meses)</span>
+                            Histórico previo <span className="text-gray-400">({fmt(resumenHistorico.total)} en {historico.length} meses)</span>
                           </span>
                         </div>
                       )}
                     />
-                    <Bar dataKey="ventas" name="Ventas (Cover)" fill={COLOR_HISTORICO} radius={[3, 3, 0, 0]}>
+                    <Bar dataKey="ventas" name="Ventas (histórico previo)" fill={COLOR_HISTORICO} radius={[3, 3, 0, 0]}>
                       {!esMovil && <LabelList dataKey="ventas" position="top" formatter={fmtEje} style={{ fontSize: 10, fill: '#3c3c3b' }} />}
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
                 <p className="text-[11px] text-gray-400 mt-2">
-                  Ventas de Cover antes de usar este sistema, tomadas del respaldo de Cover (detalle de ventas por artículo):
-                  suma del precio total con IVA de cada línea, neto de notas de crédito. Incluye también las ventas que no se
-                  facturaron, por eso es más que el Libro IVA. La cantidad de ventas es aproximada (comprobantes distintos). Este
-                  gráfico muestra todo el período y no cambia con las flechas de arriba.
+                  Ventas anteriores a este sistema. Desde mar 2024 hasta el 14/11/2024 salen del Excel de la caja diaria (lo cobrado en el
+                  local y en la web, sin cantidad de ventas ni unidades). Desde el 15/11/2024 salen del respaldo de Cover (detalle
+                  por artículo, precio total con IVA, neto de notas de crédito, incluye ventas sin factura). Pueden diferir un
+                  poco de lo realmente vendido en los meses del Excel, por ejemplo ventas a cuenta corriente que no pasaron por
+                  la caja. Este gráfico muestra todo el período y no cambia con las flechas de arriba.
                 </p>
               </>
             )}
@@ -2352,14 +2354,14 @@ export default function ReportesPage() {
           <div style={{ order: abiertos.indexOf('hist_total') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
             <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
               <History className="w-4 h-4 text-gray-400" />
-              Ventas mes a mes: Cover + sistema
+              Ventas mes a mes: histórico previo + sistema
             </h2>
             {datosHistSistema.length === 0 ? (
               <p className="text-sm text-gray-400 py-6 text-center">Todavía no hay ventas.</p>
             ) : (
               <>
                 <p className="text-xs text-[#3c3c3b] mb-2">
-                  Cover: <span className="font-semibold">{fmt(resumenHistSistema.totalCover)}</span> ({resumenHistSistema.mesesCover} meses)
+                  Histórico previo: <span className="font-semibold">{fmt(resumenHistSistema.totalCover)}</span> ({resumenHistSistema.mesesCover} meses)
                   {' '}· Sistema: <span className="font-semibold">{fmt(resumenHistSistema.totalSistema)}</span> ({resumenHistSistema.mesesSistema} {resumenHistSistema.mesesSistema === 1 ? 'mes' : 'meses'})
                 </p>
                 <ResponsiveContainer width="100%" height={altoGrafico}>
@@ -2378,14 +2380,14 @@ export default function ReportesPage() {
                       content={({ active, payload, label }: any) => {
                         if (!active || !payload || payload.length === 0) return null
                         const f = payload[0].payload as (typeof datosHistSistema)[number]
-                        const valor = f.fuente === 'Cover' ? f.historico : f.sistema
-                        const color = f.fuente === 'Cover' ? COLOR_HISTORICO : COLOR_SISTEMA
+                        const valor = f.fuente === 'Histórico' ? f.historico : f.sistema
+                        const color = f.fuente === 'Histórico' ? COLOR_HISTORICO : COLOR_SISTEMA
                         return (
                           <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b]">
                             <p className="font-semibold mb-1">{label}</p>
-                            <p><span style={{ color }}>■</span> {f.fuente === 'Cover' ? 'Cover (histórico)' : 'Sistema'}: <span className="font-medium">{fmt(Number(valor || 0))}</span></p>
+                            <p><span style={{ color }}>■</span> {f.fuente === 'Histórico' ? 'Histórico previo' : 'Sistema'}: <span className="font-medium">{fmt(Number(valor || 0))}</span></p>
                             <p className="text-gray-400">
-                              {f.fuente === 'Cover' ? '≈ ' : ''}{fmtEtiqueta(f.tickets)} ventas{f.enCurso ? ' · mes en curso, a medias' : ''}
+                              {f.tickets > 0 ? `${f.fuente === 'Histórico' ? '≈ ' : ''}${fmtEtiqueta(f.tickets)} ventas` : 'sin dato de cantidad de ventas'}{f.enCurso ? ' · mes en curso, a medias' : ''}
                             </p>
                           </div>
                         )
@@ -2396,7 +2398,7 @@ export default function ReportesPage() {
                         <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
                           <span className="flex items-center gap-1.5">
                             <span className="w-3 h-3 rounded-sm inline-block" style={{ background: COLOR_HISTORICO }} />
-                            Cover (histórico)
+                            Histórico previo (Excel de caja y Cover)
                           </span>
                           <span className="flex items-center gap-1.5">
                             <span className="w-3 h-3 rounded-sm inline-block" style={{ background: COLOR_SISTEMA }} />
@@ -2406,7 +2408,7 @@ export default function ReportesPage() {
                       )}
                     />
                     {/* Dos columnas con el mismo stackId: cada mes tiene valor en una sola, así la barra queda centrada. */}
-                    <Bar dataKey="historico" name="Cover (histórico)" stackId="hist" fill={COLOR_HISTORICO} radius={[3, 3, 0, 0]}>
+                    <Bar dataKey="historico" name="Histórico previo" stackId="hist" fill={COLOR_HISTORICO} radius={[3, 3, 0, 0]}>
                       {!esMovil && <LabelList dataKey="historico" position="top" formatter={(v: any) => (v ? fmtEje(v) : '')} style={{ fontSize: 10, fill: '#3c3c3b' }} />}
                     </Bar>
                     <Bar dataKey="sistema" name="Sistema" stackId="hist" fill={COLOR_SISTEMA} radius={[3, 3, 0, 0]}>
@@ -2415,7 +2417,7 @@ export default function ReportesPage() {
                   </BarChart>
                 </ResponsiveContainer>
                 <p className="text-[11px] text-gray-400 mt-2">
-                  Gris: ventas de Cover (respaldo, nov 2024 a jun 2026). Verde: ventas del sistema (sin anuladas ni mayoristas),
+                  Gris: ventas anteriores al sistema (Excel de caja desde mar 2024 hasta el 14/11/2024; Cover desde el 15/11/2024 hasta jun 2026). Verde: ventas del sistema (sin anuladas ni mayoristas),
                   desde que empezó a usarse. Cada mes sale de una sola fuente, así no se duplica nada. El mes en curso está a
                   medias. Este gráfico muestra todo el período y no cambia con las flechas de arriba.
                 </p>
@@ -2500,8 +2502,8 @@ export default function ReportesPage() {
                 </ResponsiveContainer>
                 <p className="text-[11px] text-gray-400 mt-2">
                   Cada mes del año tiene una barra por año, de la más vieja (clara) a la más nueva (verde), para comparar cómo
-                  evolucionó ese mismo mes. Los datos son los de Cover hasta jun 2026 y los del sistema desde jul 2026. Los
-                  meses que todavía no existen quedan vacíos (el historial arranca en nov 2024) y el mes en curso se ve más
+                  evolucionó ese mismo mes. Los datos son el histórico previo (Excel de caja y Cover) hasta jun 2026 y los del sistema desde jul 2026. Los
+                  meses sin datos quedan vacíos (el historial arranca en mar 2024) y el mes en curso se ve más
                   claro porque está a medias. Pasá el mouse para ver la variación contra el mismo mes del año anterior. Este
                   gráfico muestra todo el período y no cambia con las flechas de arriba.
                 </p>
