@@ -21,7 +21,7 @@
 import type { Metadata } from 'next'
 import CarritoBoton from '@/components/tienda/CarritoBoton'
 import CatalogoTienda from '@/components/tienda/CatalogoTienda'
-import { Mail, Phone, MapPin } from 'lucide-react'
+import { Mail, Phone, MapPin, Truck } from 'lucide-react'
 import { traerFilasCatalogo } from '@/lib/tienda/catalogo'
 import { agrupar } from '@/lib/tienda/catalogoUtil'
 import { BASE_URL, tieneUrlPropia, urlCategoria } from '@/lib/tienda/categorias'
@@ -78,11 +78,15 @@ export default async function TiendaPage() {
         Saltar al catálogo
       </a>
 
-      {/* Único h1 de la página (visible, pedido de Ariel 19/12/2026) */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 text-center">
-        <h1 className="text-sm sm:text-base font-semibold text-charcoal">Suplementos deportivos en Cinco Saltos</h1>
-        <p className="mt-0.5 text-xs text-medium-gray">
-          Proteínas, creatinas, pre-entrenos, geles y más. Retirá en el local o recibí tu pedido en todo el país.
+      {/* h1 de la página: solo para lectores de pantalla y buscadores (el logo ya dice
+          "Suplementos Deportivos", repetirlo a la vista sobraba; decisión de Ariel 19/12/2026) */}
+      <h1 className="sr-only">Suplementos deportivos en Cinco Saltos</h1>
+
+      {/* Franja de retiro y envíos, visible */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4">
+        <p className="flex items-center justify-center gap-2 rounded-xl border border-offer-teal/30 bg-white px-4 py-2.5 text-center text-sm sm:text-base font-semibold text-charcoal">
+          <Truck className="w-5 h-5 text-offer-teal shrink-0" aria-hidden="true" />
+          Retirá en el local o recibí tu pedido en todo el país.
         </p>
       </div>
 
