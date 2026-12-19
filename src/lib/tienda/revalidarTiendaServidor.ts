@@ -10,6 +10,7 @@ export function revalidarTiendaServidor() {
   try {
     revalidatePath('/tienda')
     revalidatePath('/tienda/producto/[slug]', 'page')
+    revalidatePath('/tienda/[categoria]', 'page')
   } catch (error) {
     console.error('No se pudo revalidar la Vitrina:', error)
   }

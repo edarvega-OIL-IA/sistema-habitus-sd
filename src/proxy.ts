@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { RUBROS_CON_CATEGORIA, urlCategoria } from '@/lib/tienda/categorias'
 
 // Rutas públicas: no requieren login. /login por supuesto, /tienda (la
 // Vitrina web — catálogo público + checkout) porque cualquier visitante
@@ -16,6 +17,23 @@ import { NextResponse, type NextRequest } from 'next/server'
 const RUTAS_PUBLICAS = ['/login', '/tienda', '/api/tienda', '/api/avisos-stock']
 
 export async function proxy(request: NextRequest) {
+  // SEO: enlace viejo /tienda?rubro=Creatinas -> /tienda/creatinas (308, sin el query,
+  // porque robots.txt bloquea todo lo que lleva "?"). Solo el caso simple: un único
+  // parámetro "rubro" con un nombre conocido; cualquier otra combinación sigue como filtro.
+  // Corre antes que el chequeo de sesión y no toca Supabase. El matcher (abajo) hace que
+  // solo se ejecute para /tienda?rubro=..., no para el resto de las visitas a la Vitrina.
+  if (request.nextUrl.pathname === '/tienda') {
+    const params = request.nextUrl.searchParams
+    const rubro = params.get('rubro')
+    if (rubro && [...params.keys()].length === 1 && RUBROS_CON_CATEGORIA.includes(rubro)) {
+      const destino = request.nextUrl.clone()
+      destino.pathname = urlCategoria(rubro)
+      destino.search = ''
+      return NextResponse.redirect(destino, 308)
+    }
+    return NextResponse.next()
+  }
+
   let supabaseResponse = NextResponse.next({
     request,
   })
@@ -75,5 +93,7 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     '/((?!_next/static|_next/image|favicon.ico|robots\\.txt|sitemap\\.xml|tienda(?:/|$)|api/tienda(?:/|$)|api/avisos-stock(?:/|$)|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    // Único caso de /tienda que pasa por el proxy: el enlace viejo con ?rubro= (ver arriba).
+    { source: '/tienda', has: [{ type: 'query', key: 'rubro' }] },
   ],
 }

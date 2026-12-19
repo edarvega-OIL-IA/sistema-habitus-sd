@@ -14,6 +14,16 @@ export const SLUGS_RESERVADOS = ['producto', 'carrito', 'checkout', 'pedido-conf
 
 export const BASE_URL = 'https://www.habitussd.com'
 
+// Rubros que tuvieron enlaces del tipo /tienda?rubro=X. El proxy redirige solo estos
+// (con el nombre exacto) a su URL limpia. Un rubro nuevo no rompe nada: su enlace viejo
+// sigue funcionando como filtro en el navegador; para redirigirlo, sumarlo acá.
+export const RUBROS_CON_CATEGORIA = [
+  'Geles', 'Proteínas', 'Salud y bienestar', 'Barras de proteína', 'Pre-entrenamiento',
+  'Bebidas Isotónicas', 'Creatinas', 'Aminoácidos', 'Foods', 'Shakers', 'Colágenos',
+  'Quemadores', 'Pro Hormonal', 'Energía', 'Proteínas Vegetales', 'Óxido Nítrico',
+  'Combos', 'Glutamina', 'Multivitamínicos', 'Sales',
+]
+
 export function slugRubro(rubro: string): string {
   return slugify(rubro)
 }
