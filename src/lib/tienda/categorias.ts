@@ -48,7 +48,7 @@ interface TextoCategoria {
 }
 
 // Textos propios, solo descripción objetiva (sin promesas de salud ni de resultados).
-// La clave es el slug. Los rubros que no figuran acá usan la plantilla genérica.
+// La clave es el slug. Un rubro nuevo que no figure acá usa la plantilla genérica.
 const TEXTOS: Record<string, TextoCategoria> = {
   creatinas: {
     h1: 'Creatinas',
@@ -81,6 +81,54 @@ const TEXTOS: Record<string, TextoCategoria> = {
   'bebidas-isotonicas': {
     h1: 'Bebidas isotónicas',
     intro: 'Bebidas isotónicas de distintas marcas y presentaciones.',
+  },
+  aminoacidos: {
+    h1: 'Aminoácidos',
+    intro: 'Aminoácidos de distintas marcas, presentaciones y sabores.',
+  },
+  'barras-de-proteina': {
+    h1: 'Barras de proteína',
+    intro: 'Barras de proteína de distintas marcas y sabores.',
+  },
+  'salud-y-bienestar': {
+    h1: 'Salud y bienestar',
+    intro: 'Suplementos de salud y bienestar de distintas marcas y presentaciones.',
+  },
+  foods: {
+    h1: 'Foods',
+    intro: 'Productos alimenticios de distintas marcas y sabores.',
+  },
+  shakers: {
+    h1: 'Shakers',
+    intro: 'Shakers de distintas marcas, capacidades y modelos.',
+  },
+  'pro-hormonal': {
+    h1: 'Pro hormonal',
+    intro: 'Productos de la línea pro hormonal de distintas marcas y presentaciones.',
+  },
+  energia: {
+    h1: 'Energía',
+    intro: 'Productos de energía de distintas marcas, presentaciones y sabores.',
+  },
+  'proteinas-vegetales': {
+    h1: 'Proteínas vegetales',
+    intro: 'Proteínas de origen vegetal de distintas marcas, presentaciones y sabores.',
+  },
+  'oxido-nitrico': {
+    h1: 'Óxido nítrico',
+    intro: 'Productos de óxido nítrico de distintas marcas y presentaciones.',
+  },
+  glutamina: {
+    h1: 'Glutamina',
+    intro: 'Glutamina de distintas marcas y presentaciones.',
+  },
+  multivitaminicos: {
+    h1: 'Multivitamínicos',
+    intro: 'Multivitamínicos de distintas marcas y presentaciones.',
+  },
+  sales: {
+    h1: 'Sales',
+    intro: 'Sales de distintas marcas y presentaciones.',
   },
 }
 
