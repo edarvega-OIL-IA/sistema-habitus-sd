@@ -26,7 +26,7 @@ import CarritoBoton from '@/components/tienda/CarritoBoton'
 import { Mail, Phone, MapPin } from 'lucide-react'
 import type { Metadata } from 'next'
 import { compararSabores } from '@/lib/ordenSabores'
-import { urlCategoria } from '@/lib/tienda/categorias'
+import { BASE_URL, tieneUrlPropia, urlCategoria } from '@/lib/tienda/categorias'
 
 interface ArticuloCatalogo {
   id: number
@@ -68,6 +68,30 @@ const COLUMNAS_FICHA = '*'
 
 const fmt = (n: number) => '$' + n.toLocaleString('es-AR', { minimumFractionDigits: 2 })
 const fmtEntero = (n: number) => '$' + n.toLocaleString('es-AR', { maximumFractionDigits: 0 })
+
+// Texto para Google (meta description y datos estructurados): mismo contenido que la
+// ficha pero sin emojis ni saltos de línea. No cambia ninguna palabra de la descripción.
+function limpiarTexto(texto: string): string {
+  return texto
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2300}-\u{23FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+// Corta en el límite de una palabra (no a mitad) y agrega "…" si hubo recorte.
+function cortarEnPalabra(texto: string, max: number): string {
+  if (texto.length <= max) return texto
+  const corte = texto.slice(0, max - 1)
+  const ultimoEspacio = corte.lastIndexOf(' ')
+  const base = ultimoEspacio > max * 0.6 ? corte.slice(0, ultimoEspacio) : corte
+  return base.replace(/[\s,;:.\-–—]+$/, '') + '…'
+}
+
+// Nombre con el sabor/variante al final (cada sabor tiene su propia URL), sin repetirlo
+// si el nombre ya lo incluye.
+function nombreConVariante(titulo: string, etiqueta: string | null): string {
+  return etiqueta && !titulo.toLowerCase().includes(etiqueta.toLowerCase()) ? `${titulo} - ${etiqueta}` : titulo
+}
 
 // Texto a mostrar por variante: prioriza el sabor (sabor_id) y, si no tiene,
 // cae al atributo genérico (atributo_valor — hoy se usa para color en
@@ -159,7 +183,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const resultado = await buscarProducto(slug)
   if (!resultado) return { title: 'Producto no encontrado — Hábitus SD' }
 
-  const { producto, fotos } = resultado
+  const { producto, fotos, variantes } = resultado
   const titulo = producto.nombre_base || producto.nombre
   // Foto para la vista previa: la primera de la galería (articulo_imagenes) y,
   // si no hay, imagen_url. Antes se usaba solo imagen_url, que en artículos con
@@ -169,16 +193,19 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   // vistas previas (WhatsApp, redes) tiene que incluir el sabor, si no todas
   // las variantes se ven con el mismo nombre (pedido 08/10/2026).
   const etiquetaProducto = etiquetaVariante(producto)
-  const tituloVariante = etiquetaProducto && !titulo.toLowerCase().includes(etiquetaProducto.toLowerCase())
-    ? `${titulo} - ${etiquetaProducto}`
-    : titulo
-  const descripcionCorta = producto.descripcion
-    ? producto.descripcion.slice(0, 155)
+  const tituloVariante = nombreConVariante(titulo, etiquetaProducto)
+  // Si esta variante no tiene descripción propia se usa la de una hermana (igual que la ficha).
+  const textoMeta = limpiarTexto(producto.descripcion || variantes.find(v => v.descripcion)?.descripcion || '')
+  const descripcionCorta = textoMeta
+    ? cortarEnPalabra(textoMeta, 155)
     : `${titulo}${producto.marca ? ` — ${producto.marca}` : ''}. Comprá online con envío en Cinco Saltos, Río Negro.`
 
   return {
     title: `${tituloVariante}${producto.marca ? ` — ${producto.marca}` : ''} | Hábitus SD`,
     description: descripcionCorta,
+    // URL oficial de esta variante: sin esto, la misma ficha responde bajo cualquier slug
+    // (/tienda/producto/1215-lo-que-sea) y Google la vería como páginas duplicadas.
+    alternates: { canonical: `${BASE_URL}/tienda/producto/${armarSlugProducto(producto.id, titulo)}` },
     openGraph: {
       title: tituloVariante,
       // Texto corto para la tarjeta de WhatsApp/redes: solo la marca, sin precio
@@ -213,27 +240,50 @@ export default async function DetalleProductoPage({ params }: { params: Promise<
 
   // JSON-LD — mismos datos que después van a alimentar los feeds de
   // Facebook/Google Shopping, reutilizados acá para que Google entienda
-  // precio/disponibilidad/marca de la página directamente.
+  // precio/disponibilidad/marca de la página directamente. Todo sale de la base
+  // (la disponibilidad se calcula con el stock real, nunca fija).
+  const urlProducto = `${BASE_URL}/tienda/producto/${armarSlugProducto(producto.id, titulo)}`
+  const urlsImagen = fotos.length > 0 ? fotos.slice(0, 5).map(f => f.url) : producto.imagen_url ? [producto.imagen_url] : []
+  const textoLd = descripcionAMostrar ? cortarEnPalabra(limpiarTexto(descripcionAMostrar), 1000) : ''
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
-    name: titulo,
-    description: descripcionAMostrar || undefined,
-    image: fotos[0]?.url || producto.imagen_url || undefined,
+    name: nombreConVariante(titulo, etiquetaVariante(producto)),
+    description: textoLd || undefined,
+    image: urlsImagen.length > 0 ? urlsImagen : undefined,
     brand: producto.marca ? { '@type': 'Brand', name: producto.marca } : undefined,
     sku: String(producto.id),
+    category: producto.rubro || undefined,
     offers: {
       '@type': 'Offer',
       priceCurrency: 'ARS',
       price: producto.precio,
       availability: sinStock ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
-      url: `https://www.habitussd.com/tienda/producto/${armarSlugProducto(producto.id, titulo)}`,
+      itemCondition: 'https://schema.org/NewCondition',
+      url: urlProducto,
+      seller: { '@type': 'Organization', name: 'Hábitus Suplementos Deportivos', url: BASE_URL },
     },
+  }
+
+  // Migas de pan para Google (Tienda > Categoría > Producto). La categoría solo se incluye
+  // si tiene página propia.
+  const migas = [
+    { name: 'Tienda', url: `${BASE_URL}/tienda` },
+    ...(producto.rubro && tieneUrlPropia(producto.rubro)
+      ? [{ name: producto.rubro, url: `${BASE_URL}${urlCategoria(producto.rubro)}` }]
+      : []),
+    { name: titulo, url: urlProducto },
+  ]
+  const breadcrumbLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: migas.map((m, i) => ({ '@type': 'ListItem', position: i + 1, name: m.name, item: m.url })),
   }
 
   return (
     <div className="min-h-screen bg-surface-subtle">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd) }} />
 
       {/* Header — igual al del listado */}
       <header className="bg-charcoal text-white">

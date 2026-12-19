@@ -34,6 +34,27 @@ export const metadata: Metadata = {
   alternates: { canonical: `${BASE_URL}/tienda` },
 }
 
+// Datos del comercio para Google (solo lo que ya es público en el sitio: nombre, dirección,
+// teléfono, email e Instagram). Sin horarios ni coordenadas: no se publican acá.
+const tiendaLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Store',
+  name: 'Hábitus Suplementos Deportivos',
+  url: `${BASE_URL}/tienda`,
+  image: `${BASE_URL}/icon.png`,
+  telephone: '+5492993244332',
+  email: 'habitus.sd@gmail.com',
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: 'Avenida Roca 54',
+    addressLocality: 'Cinco Saltos',
+    addressRegion: 'Río Negro',
+    addressCountry: 'AR',
+  },
+  areaServed: { '@type': 'Country', name: 'Argentina' },
+  sameAs: ['https://www.instagram.com/habitussd/'],
+}
+
 export default async function TiendaPage() {
   const filas = await traerFilasCatalogo()
   const grupos = agrupar(filas)
@@ -81,6 +102,7 @@ export default async function TiendaPage() {
       {/* h1 de la página: solo para lectores de pantalla y buscadores (el logo ya dice
           "Suplementos Deportivos", repetirlo a la vista sobraba; decisión de Ariel 19/12/2026) */}
       <h1 className="sr-only">Suplementos deportivos en Cinco Saltos</h1>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(tiendaLd) }} />
 
       {/* Franja de retiro y envíos, visible */}
       <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4">
