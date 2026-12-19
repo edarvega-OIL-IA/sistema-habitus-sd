@@ -84,7 +84,7 @@ const TEXTOS: Record<string, TextoCategoria> = {
   },
   aminoacidos: {
     h1: 'Aminoácidos',
-    intro: 'Aminoácidos de distintas marcas, presentaciones y sabores.',
+    intro: 'BCAA, HMB y otras fórmulas de aminoácidos, de distintas marcas y presentaciones.',
   },
   'barras-de-proteina': {
     h1: 'Barras de proteína',
@@ -92,11 +92,11 @@ const TEXTOS: Record<string, TextoCategoria> = {
   },
   'salud-y-bienestar': {
     h1: 'Salud y bienestar',
-    intro: 'Suplementos de salud y bienestar de distintas marcas y presentaciones.',
+    intro: 'Magnesio, omega 3, resveratrol y vitaminas, de distintas marcas y presentaciones.',
   },
   foods: {
     h1: 'Foods',
-    intro: 'Productos alimenticios de distintas marcas y sabores.',
+    intro: 'Pancakes proteicos, pasta de maní y salsas, de distintas marcas.',
   },
   shakers: {
     h1: 'Shakers',
@@ -104,11 +104,11 @@ const TEXTOS: Record<string, TextoCategoria> = {
   },
   'pro-hormonal': {
     h1: 'Pro hormonal',
-    intro: 'Productos de la línea pro hormonal de distintas marcas y presentaciones.',
+    intro: 'ZMA y otras fórmulas en cápsulas de la línea pro hormonal, de distintas marcas.',
   },
   energia: {
     h1: 'Energía',
-    intro: 'Productos de energía de distintas marcas, presentaciones y sabores.',
+    intro: 'Cafeína en cápsulas, de distintas marcas y presentaciones.',
   },
   'proteinas-vegetales': {
     h1: 'Proteínas vegetales',
@@ -128,7 +128,7 @@ const TEXTOS: Record<string, TextoCategoria> = {
   },
   sales: {
     h1: 'Sales',
-    intro: 'Sales de distintas marcas y presentaciones.',
+    intro: 'Sales y electrolitos en cápsulas, de distintas marcas.',
   },
 }
 
