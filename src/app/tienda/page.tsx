@@ -79,9 +79,9 @@ export default async function TiendaPage() {
       </a>
 
       {/* Único h1 de la página (visible, pedido de Ariel 19/12/2026) */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6">
-        <h1 className="text-xl sm:text-2xl font-semibold text-charcoal">Suplementos deportivos en Cinco Saltos</h1>
-        <p className="mt-1 text-sm text-medium-gray">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 text-center">
+        <h1 className="text-sm sm:text-base font-semibold text-charcoal">Suplementos deportivos en Cinco Saltos</h1>
+        <p className="mt-0.5 text-xs text-medium-gray">
           Proteínas, creatinas, pre-entrenos, geles y más. Retirá en el local o recibí tu pedido en todo el país.
         </p>
       </div>
