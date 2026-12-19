@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { urlCategoria } from '@/lib/tienda/categorias'
 
 interface Categoria {
   rubro: string
@@ -196,7 +197,7 @@ function FilaCarrusel({
 function BannerCategoria({ categoria, className = '' }: { categoria: Categoria; className?: string }) {
   return (
     <Link
-      href={`/tienda?rubro=${encodeURIComponent(categoria.rubro)}`}
+      href={urlCategoria(categoria.rubro)}
       className={`block rounded-lg overflow-hidden border border-border-gray hover:opacity-90 transition-opacity ${className}`}
       draggable={false}
     >

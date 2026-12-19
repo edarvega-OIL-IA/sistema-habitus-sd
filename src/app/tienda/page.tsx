@@ -18,13 +18,21 @@
 //     (filtros, búsqueda, orden y el mezclado aleatorio) lo hace el navegador
 //     en components/tienda/CatalogoTienda.tsx.
 
+import type { Metadata } from 'next'
 import CarritoBoton from '@/components/tienda/CarritoBoton'
 import CatalogoTienda from '@/components/tienda/CatalogoTienda'
 import { Mail, Phone, MapPin } from 'lucide-react'
 import { traerFilasCatalogo } from '@/lib/tienda/catalogo'
 import { agrupar } from '@/lib/tienda/catalogoUtil'
+import { BASE_URL, tieneUrlPropia, urlCategoria } from '@/lib/tienda/categorias'
 
 export const revalidate = 600
+
+// Canonical (URL oficial): cualquier variante con ?filtros apunta a /tienda. El title y la
+// description vienen de tienda/layout.tsx (Next combina la metadata de layout y página).
+export const metadata: Metadata = {
+  alternates: { canonical: `${BASE_URL}/tienda` },
+}
 
 export default async function TiendaPage() {
   const filas = await traerFilasCatalogo()
@@ -70,10 +78,30 @@ export default async function TiendaPage() {
         Saltar al catálogo
       </a>
 
+      {/* Único h1 de la página (visible, pedido de Ariel 19/12/2026) */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6">
+        <h1 className="text-xl sm:text-2xl font-semibold text-charcoal">Suplementos deportivos en Cinco Saltos</h1>
+        <p className="mt-1 text-sm text-medium-gray">
+          Proteínas, creatinas, pre-entrenos, geles y más. Retirá en el local o recibí tu pedido en todo el país.
+        </p>
+      </div>
+
       {/* Carrusel + filtros + grilla (filtrado y orden aleatorio en el navegador) */}
       <CatalogoTienda grupos={grupos} rubros={rubros} marcas={marcas} />
 
       <footer className="bg-charcoal text-white mt-6">
+        {/* Enlaces rastreables a TODAS las categorías (el carrusel solo muestra 8 y los filtros
+            de la barra lateral viven en el navegador, sin links para Google) */}
+        <nav aria-label="Categorías de la tienda" className="max-w-6xl mx-auto px-4 sm:px-6 pt-8">
+          <h2 className="text-sm font-semibold mb-2">Categorías</h2>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {rubros.filter(tieneUrlPropia).map(r => (
+              <li key={r}>
+                <a href={urlCategoria(r)} className="text-gray-300 hover:text-offer-teal transition-colors">{r}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 text-sm">
           <a href="mailto:habitus.sd@gmail.com" className="flex items-center gap-2 hover:text-offer-teal transition-colors">
             <Mail className="w-4 h-4 text-offer-teal shrink-0" />

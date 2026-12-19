@@ -1,0 +1,99 @@
+// Ruta destino: C:\Users\Usuario\Documents\sistema-habitus-sd\src\lib\tienda\categorias.ts
+//
+// Categorías (rubros) de la Vitrina con URL propia e indexable: /tienda/creatinas,
+// /tienda/proteinas, etc. El slug se calcula desde el nombre del rubro (igual que
+// los productos): NO hay columna nueva ni cambio en la base de datos.
+//
+// Módulo puro (sin acceso a base de datos): lo usan el servidor (página de
+// categoría, ficha de producto) y el navegador (carrusel de banners).
+
+import { slugify } from '@/lib/slug'
+
+// Segmentos que ya existen bajo /tienda: una categoría nunca puede llamarse así.
+export const SLUGS_RESERVADOS = ['producto', 'carrito', 'checkout', 'pedido-confirmado']
+
+export const BASE_URL = 'https://www.habitussd.com'
+
+export function slugRubro(rubro: string): string {
+  return slugify(rubro)
+}
+
+export function urlCategoria(rubro: string): string {
+  return `/tienda/${slugRubro(rubro)}`
+}
+
+// Un rubro puede tener página propia si su slug no choca con una ruta fija.
+export function tieneUrlPropia(rubro: string): boolean {
+  const s = slugRubro(rubro)
+  return s !== '' && !SLUGS_RESERVADOS.includes(s)
+}
+
+// Frase común de retiro y envíos (envíos a todo el país: confirmado por Ariel).
+export const LOGISTICA =
+  'Retirá en nuestro local de Cinco Saltos (Av. Roca 54) o recibí tu pedido en todo el país.'
+
+interface TextoCategoria {
+  h1: string
+  intro: string
+}
+
+// Textos propios, solo descripción objetiva (sin promesas de salud ni de resultados).
+// La clave es el slug. Los rubros que no figuran acá usan la plantilla genérica.
+const TEXTOS: Record<string, TextoCategoria> = {
+  creatinas: {
+    h1: 'Creatinas',
+    intro: 'Creatina monohidrato y micronizada, de distintas marcas y presentaciones.',
+  },
+  proteinas: {
+    h1: 'Proteínas',
+    intro: 'Proteínas de distintas marcas, presentaciones y sabores.',
+  },
+  geles: {
+    h1: 'Geles',
+    intro: 'Geles energéticos con y sin cafeína, de distintas marcas.',
+  },
+  combos: {
+    h1: 'Combos',
+    intro: 'Combos armados con productos de la tienda a precio de combo; cada ficha detalla qué incluye.',
+  },
+  colagenos: {
+    h1: 'Colágenos',
+    intro: 'Colágeno de distintas marcas, presentaciones y sabores.',
+  },
+  quemadores: {
+    h1: 'Quemadores',
+    intro: 'Carnitina y otras fórmulas de la categoría, de distintas marcas.',
+  },
+  'pre-entrenamiento': {
+    h1: 'Pre-entrenamiento',
+    intro: 'Pre-entrenos de distintas marcas y sabores.',
+  },
+  'bebidas-isotonicas': {
+    h1: 'Bebidas isotónicas',
+    intro: 'Bebidas isotónicas de distintas marcas y presentaciones.',
+  },
+}
+
+export interface DatosCategoria {
+  rubro: string
+  slug: string
+  h1: string
+  intro: string
+  title: string
+  description: string
+}
+
+export function datosCategoria(rubro: string): DatosCategoria {
+  const slug = slugRubro(rubro)
+  const propio = TEXTOS[slug]
+  const h1 = propio?.h1 ?? rubro
+  const intro = propio?.intro ?? `Productos de la categoría ${rubro} de Hábitus Suplementos Deportivos.`
+  return {
+    rubro,
+    slug,
+    h1,
+    intro,
+    title: `${h1} en Cinco Saltos | Comprá online | Hábitus SD`,
+    description: `${intro} ${LOGISTICA}`,
+  }
+}

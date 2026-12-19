@@ -26,6 +26,7 @@ import CarritoBoton from '@/components/tienda/CarritoBoton'
 import { Mail, Phone, MapPin } from 'lucide-react'
 import type { Metadata } from 'next'
 import { compararSabores } from '@/lib/ordenSabores'
+import { urlCategoria } from '@/lib/tienda/categorias'
 
 interface ArticuloCatalogo {
   id: number
@@ -262,7 +263,7 @@ export default async function DetalleProductoPage({ params }: { params: Promise<
           {producto.rubro && (
             <>
               <ChevronRight className="w-3 h-3" />
-              <Link href={`/tienda?rubro=${encodeURIComponent(producto.rubro)}`} className="hover:text-charcoal transition-colors">
+              <Link href={urlCategoria(producto.rubro)} className="hover:text-charcoal transition-colors">
                 {producto.rubro}
               </Link>
             </>
