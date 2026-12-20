@@ -3,6 +3,10 @@
 import React, { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
+import { FECHA_MIN, fechaMax, fechaFueraDeRango } from '@/lib/fechaLimites'
+
+// Tope de filas que trae la consulta; si se alcanza, se avisa en pantalla.
+const LIMITE_FILAS = 1000
 
 interface MovimientoStock {
   id: number
@@ -41,14 +45,64 @@ export default function StockPage() {
   const [filtroTipo, setFiltroTipo] = useState('')
   const [filtroTexto, setFiltroTexto] = useState('')
   const [filtroMotivo, setFiltroMotivo] = useState('')
+  // Período — mismo selector que Registro de ventas; arranca en el mes en curso.
+  const [modoPeriodo, setModoPeriodo] = useState<'dia' | 'mes' | 'anio' | 'libre' | 'todos'>('mes')
+  const [fechaRef, setFechaRef] = useState<Date>(new Date())
   const [fechaDesde, setFechaDesde] = useState('')
   const [fechaHasta, setFechaHasta] = useState('')
+  const [errFechaDesde, setErrFechaDesde] = useState(false)
+  const [errFechaHasta, setErrFechaHasta] = useState(false)
   const [excluirAutomaticos, setExcluirAutomaticos] = useState(true)
   const [eliminando, setEliminando] = useState<number | null>(null)
   const [expandidos, setExpandidos] = useState<Set<number>>(new Set())
   const [errorCarga, setErrorCarga] = useState('')
+  const [truncado, setTruncado] = useState(false)
 
-  useEffect(() => { cargarMovimientos() }, [excluirAutomaticos])
+  function getDesdeHasta() {
+    if (modoPeriodo === 'todos') return { desde: '', hasta: '' }
+    if (modoPeriodo === 'libre') return { desde: fechaDesde, hasta: fechaHasta }
+    const y = fechaRef.getFullYear()
+    const m = fechaRef.getMonth()
+    const d = fechaRef.getDate()
+    if (modoPeriodo === 'dia') {
+      const s = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+      return { desde: s, hasta: s }
+    }
+    if (modoPeriodo === 'mes') {
+      const desde = `${y}-${String(m + 1).padStart(2, '0')}-01`
+      const ultimo = new Date(y, m + 1, 0).getDate()
+      const hasta = `${y}-${String(m + 1).padStart(2, '0')}-${String(ultimo).padStart(2, '0')}`
+      return { desde, hasta }
+    }
+    return { desde: `${y}-01-01`, hasta: `${y}-12-31` }
+  }
+
+  function avanzar() {
+    const d = new Date(fechaRef)
+    if (modoPeriodo === 'dia') d.setDate(d.getDate() + 1)
+    else if (modoPeriodo === 'mes') d.setMonth(d.getMonth() + 1)
+    else if (modoPeriodo === 'anio') d.setFullYear(d.getFullYear() + 1)
+    setFechaRef(d)
+  }
+
+  function retroceder() {
+    const d = new Date(fechaRef)
+    if (modoPeriodo === 'dia') d.setDate(d.getDate() - 1)
+    else if (modoPeriodo === 'mes') d.setMonth(d.getMonth() - 1)
+    else if (modoPeriodo === 'anio') d.setFullYear(d.getFullYear() - 1)
+    setFechaRef(d)
+  }
+
+  function labelFechaRef() {
+    if (modoPeriodo === 'dia') return fechaRef.toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'America/Argentina/Buenos_Aires' })
+    if (modoPeriodo === 'mes') return fechaRef.toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' })
+    if (modoPeriodo === 'anio') return fechaRef.getFullYear().toString()
+    return ''
+  }
+
+  const { desde, hasta } = getDesdeHasta()
+
+  useEffect(() => { cargarMovimientos() }, [excluirAutomaticos, desde, hasta])
 
   async function cargarMovimientos() {
     const supabase = createClient()
@@ -66,9 +120,13 @@ export default function StockPage() {
     // solo los últimos movimientos de venta/compra. Destildado trae TODO
     // (manuales + venta + compra) para seguimiento por artículo.
     if (excluirAutomaticos) consulta = consulta.is('origen_tipo', null)
+    // El período se filtra en la consulta (no en pantalla) para que el tope de
+    // filas no recorte el rango elegido. fecha_utc es DATE: se compara como texto.
+    if (desde) consulta = consulta.gte('fecha_utc', desde)
+    if (hasta) consulta = consulta.lte('fecha_utc', hasta)
     const { data, error } = await consulta
       .order('fecha_utc', { ascending: false })
-      .limit(1000)
+      .limit(LIMITE_FILAS)
 
     // Antes el error se descartaba en silencio y la pantalla decía "Sin movimientos".
     if (error) {
@@ -79,6 +137,7 @@ export default function StockPage() {
     }
 
     setMovimientos((data as any) || [])
+    setTruncado((data?.length ?? 0) >= LIMITE_FILAS)
     setCargando(false)
   }
 
@@ -115,7 +174,7 @@ export default function StockPage() {
       m.subtipo_movimiento_stock?.nombre.toLowerCase().includes(filtroTexto.toLowerCase())
     const matchMotivo = !filtroMotivo || m.subtipo_movimiento_stock?.nombre === filtroMotivo
     // fecha_utc y los inputs date son 'YYYY-MM-DD': se comparan como texto.
-    const matchFecha = (!fechaDesde || m.fecha_utc >= fechaDesde) && (!fechaHasta || m.fecha_utc <= fechaHasta)
+    const matchFecha = (!desde || m.fecha_utc >= desde) && (!hasta || m.fecha_utc <= hasta)
     return matchOrigen && matchTipo && matchTexto && matchMotivo && matchFecha
   })
 
@@ -156,7 +215,70 @@ export default function StockPage() {
       </div>
 
       {/* Filtros */}
-      <div className="bg-white rounded-lg border border-gray-200 p-4 flex flex-wrap gap-4 items-end">
+      <div className="bg-white rounded-lg border border-gray-200 p-4 space-y-4">
+        {/* Período */}
+        <div className="flex flex-wrap items-center gap-2">
+          {(['dia', 'mes', 'anio', 'libre'] as const).map(m => (
+            <div key={m} className="flex items-center">
+              {m !== 'libre' && modoPeriodo === m && (
+                <button onClick={retroceder} className="w-7 h-7 flex items-center justify-center rounded-l border border-r-0 border-gray-300 hover:bg-gray-100 text-gray-600 text-sm">‹</button>
+              )}
+              <button
+                onClick={() => {
+                  if (m === 'libre') { setFechaDesde(desde); setFechaHasta(hasta) }
+                  setModoPeriodo(m)
+                }}
+                className={`px-3 py-1.5 text-sm font-medium border transition-colors ${
+                  modoPeriodo === m ? 'bg-[#00a19a] text-white border-[#00a19a]' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
+                } ${m !== 'libre' && modoPeriodo === m ? '' : 'rounded'}`}
+              >
+                {modoPeriodo === m && m !== 'libre' ? labelFechaRef() : m === 'dia' ? 'Día' : m === 'mes' ? 'Mes' : m === 'anio' ? 'Año' : 'Libre'}
+              </button>
+              {m !== 'libre' && modoPeriodo === m && (
+                <button onClick={avanzar} className="w-7 h-7 flex items-center justify-center rounded-r border border-l-0 border-gray-300 hover:bg-gray-100 text-gray-600 text-sm">›</button>
+              )}
+            </div>
+          ))}
+          <button
+            onClick={() => setModoPeriodo('todos')}
+            className={`px-3 py-1.5 text-sm font-medium border rounded transition-colors ${
+              modoPeriodo === 'todos' ? 'bg-[#00a19a] text-white border-[#00a19a]' : 'bg-white text-gray-500 border-gray-300 hover:bg-gray-50'
+            }`}
+          >
+            Todos
+          </button>
+          {modoPeriodo !== 'todos' && (
+            <div className="flex flex-col gap-1 ml-2">
+              <div className="flex items-center gap-2">
+                <input type="date" value={desde}
+                  onChange={e => { setFechaDesde(e.target.value); setFechaHasta(hasta); setModoPeriodo('libre') }}
+                  min={FECHA_MIN} max={fechaMax()}
+                  onBlur={e => {
+                    if (fechaFueraDeRango(e.target.value)) { setFechaDesde(''); setErrFechaDesde(true) }
+                    else setErrFechaDesde(false)
+                  }}
+                  className={`px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#00a19a] ${errFechaDesde && !fechaDesde && modoPeriodo === 'libre' ? 'border-red-500' : 'border-gray-300'}`} />
+                <span className="text-gray-400 text-sm">—</span>
+                <input type="date" value={hasta}
+                  onChange={e => { setFechaHasta(e.target.value); setFechaDesde(desde); setModoPeriodo('libre') }}
+                  min={FECHA_MIN} max={fechaMax()}
+                  onBlur={e => {
+                    if (fechaFueraDeRango(e.target.value)) { setFechaHasta(''); setErrFechaHasta(true) }
+                    else setErrFechaHasta(false)
+                  }}
+                  className={`px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-[#00a19a] ${errFechaHasta && !fechaHasta && modoPeriodo === 'libre' ? 'border-red-500' : 'border-gray-300'}`} />
+              </div>
+              {errFechaDesde && !fechaDesde && modoPeriodo === 'libre' && (
+                <p className="text-xs text-red-600">Desde: fecha fuera de rango, revisá el año</p>
+              )}
+              {errFechaHasta && !fechaHasta && modoPeriodo === 'libre' && (
+                <p className="text-xs text-red-600">Hasta: fecha fuera de rango, revisá el año</p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-4 items-end">
         <div>
           <label className="block text-xs text-gray-500 mb-1">Tipo</label>
           <select value={filtroTipo} onChange={e => setFiltroTipo(e.target.value)}
@@ -175,16 +297,6 @@ export default function StockPage() {
             {motivosDisponibles.map(n => <option key={n} value={n}>{n}</option>)}
           </select>
         </div>
-        <div>
-          <label className="block text-xs text-gray-500 mb-1">Desde</label>
-          <input type="date" value={fechaDesde} onChange={e => setFechaDesde(e.target.value)}
-            className="h-8 px-2 border border-gray-300 rounded text-sm focus:outline-none focus:border-[#00a19a]" />
-        </div>
-        <div>
-          <label className="block text-xs text-gray-500 mb-1">Hasta</label>
-          <input type="date" value={fechaHasta} onChange={e => setFechaHasta(e.target.value)}
-            className="h-8 px-2 border border-gray-300 rounded text-sm focus:outline-none focus:border-[#00a19a]" />
-        </div>
         <div className="flex-1 min-w-[200px]">
           <label className="block text-xs text-gray-500 mb-1">Buscar artículo o deportista</label>
           <input type="text" value={filtroTexto} onChange={e => setFiltroTexto(e.target.value)}
@@ -197,10 +309,15 @@ export default function StockPage() {
             className="w-4 h-4 accent-[#00a19a]" />
           Excluir venta/compra
         </label>
-        <button onClick={() => { setFiltroTipo(''); setFiltroTexto(''); setFiltroMotivo(''); setFechaDesde(''); setFechaHasta('') }}
+        <button onClick={() => {
+            setFiltroTipo(''); setFiltroTexto(''); setFiltroMotivo('')
+            setFechaDesde(''); setFechaHasta(''); setErrFechaDesde(false); setErrFechaHasta(false)
+            setModoPeriodo('mes'); setFechaRef(new Date())
+          }}
           className="h-8 px-3 border border-gray-300 rounded text-sm text-gray-500 hover:bg-gray-50">
           Limpiar
         </button>
+        </div>
       </div>
 
       {/* Totales de costo (de lo filtrado) */}
@@ -219,6 +336,12 @@ export default function StockPage() {
           </span>
         )}
       </div>
+
+      {truncado && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-700 rounded-lg px-4 py-3 text-sm">
+          Se muestran solo los {LIMITE_FILAS} movimientos más recientes del período. Acotá el período para ver el resto.
+        </div>
+      )}
 
       {errorCarga && (
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm">
