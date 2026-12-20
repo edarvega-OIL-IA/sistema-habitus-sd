@@ -46,6 +46,7 @@ export default function StockPage() {
   const [excluirAutomaticos, setExcluirAutomaticos] = useState(true)
   const [eliminando, setEliminando] = useState<number | null>(null)
   const [expandidos, setExpandidos] = useState<Set<number>>(new Set())
+  const [errorCarga, setErrorCarga] = useState('')
 
   useEffect(() => { cargarMovimientos() }, [excluirAutomaticos])
 
@@ -65,9 +66,17 @@ export default function StockPage() {
     // solo los últimos movimientos de venta/compra. Destildado trae TODO
     // (manuales + venta + compra) para seguimiento por artículo.
     if (excluirAutomaticos) consulta = consulta.is('origen_tipo', null)
-    const { data } = await consulta
+    const { data, error } = await consulta
       .order('fecha_utc', { ascending: false })
       .limit(1000)
+
+    // Antes el error se descartaba en silencio y la pantalla decía "Sin movimientos".
+    if (error) {
+      console.error('Error al cargar movimientos de stock:', error)
+      setErrorCarga(error.message + (error.details ? ' — ' + error.details : '') + (error.hint ? ' (' + error.hint + ')' : ''))
+    } else {
+      setErrorCarga('')
+    }
 
     setMovimientos((data as any) || [])
     setCargando(false)
@@ -210,6 +219,12 @@ export default function StockPage() {
           </span>
         )}
       </div>
+
+      {errorCarga && (
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm">
+          No se pudieron cargar los movimientos: {errorCarga}
+        </div>
+      )}
 
       {/* Listado */}
       <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
