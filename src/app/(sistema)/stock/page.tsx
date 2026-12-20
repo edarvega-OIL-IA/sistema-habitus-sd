@@ -59,7 +59,7 @@ export default function StockPage() {
         tipo_movimiento_stock:tipos_movimiento_stock(nombre),
         subtipo_movimiento_stock:subtipos_movimiento_stock(nombre),
         deportista:deportistas(nombre, apellido),
-        movimiento_stock_items(cantidad, costo_unitario, articulo:articulos(nombre))
+        movimiento_stock_items(cantidad, costo_unitario, articulo:articulos!movimiento_stock_items_articulo_id_fkey(nombre))
       `)
     // Con "Excluir venta/compra" tildado se piden solo los movimientos manuales
     // (origen_tipo nulo), así los totales de costo cubren todo el historial y no
