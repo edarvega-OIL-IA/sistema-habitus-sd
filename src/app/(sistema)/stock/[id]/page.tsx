@@ -77,7 +77,7 @@ export default function StockEditarPage() {
           tipo_movimiento_stock:tipos_movimiento_stock(id, nombre),
           subtipo_movimiento_stock:subtipos_movimiento_stock(id),
           deportista:deportistas(id),
-          movimiento_stock_items(cantidad, costo_unitario, articulo:articulos(id, nombre, costo_sin_iva))
+          movimiento_stock_items(cantidad, costo_unitario, articulo:articulos!movimiento_stock_items_articulo_id_fkey(id, nombre, costo_sin_iva))
         `)
         .eq('id', movimientoId)
         .single(),
