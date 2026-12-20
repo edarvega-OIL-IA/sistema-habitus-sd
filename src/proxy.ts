@@ -92,7 +92,7 @@ export async function proxy(request: NextRequest) {
 // Todo lo demás (panel, /api/ventas, etc.) sigue pasando por el chequeo de login.
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|robots\\.txt|sitemap\\.xml|tienda(?:/|$)|api/tienda(?:/|$)|api/avisos-stock(?:/|$)|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|robots\\.txt|sitemap\\.xml|google24d6c2c64e02d777\\.html|tienda(?:/|$)|api/tienda(?:/|$)|api/avisos-stock(?:/|$)|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
     // Único caso de /tienda que pasa por el proxy: el enlace viejo con ?rubro= (ver arriba).
     { source: '/tienda', has: [{ type: 'query', key: 'rubro' }] },
   ],
