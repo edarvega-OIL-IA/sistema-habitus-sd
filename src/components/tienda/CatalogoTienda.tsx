@@ -49,6 +49,9 @@ const CATEGORIAS_BANNER = [
 interface Filtros {
   rubro: string
   marca: string
+  // Por defecto ('') se muestran SOLO los productos con stock. 'todos' = incluir también
+  // los sin stock. Así la URL base (/tienda) queda limpia: solo se agrega ?stock=todos
+  // cuando la persona destilda "Solo con stock". ('con' se acepta por links viejos.)
   stock: string
   q: string
   orden: string
@@ -133,6 +136,16 @@ export default function CatalogoTienda({ grupos, rubros, marcas }: Props) {
     escribirUrl(nuevo)
   }
 
+  // El panel de filtros trabaja con 'con' = tildado. Acá se traduce a la regla de la
+  // página: tildado → valor por defecto (''), destildado → 'todos'.
+  function cambiarFiltro(clave: keyof Filtros, valor: string | null) {
+    if (clave === 'stock') {
+      actualizar('stock', valor === 'con' ? '' : 'todos')
+      return
+    }
+    actualizar(clave, valor)
+  }
+
   function limpiar() {
     filtrosRef.current = SIN_FILTROS
     setFiltros(SIN_FILTROS)
@@ -141,7 +154,7 @@ export default function CatalogoTienda({ grupos, rubros, marcas }: Props) {
 
   const rubrosSeleccionados = filtros.rubro.split(',').filter(Boolean)
   const marcasSeleccionadas = filtros.marca.split(',').filter(Boolean)
-  const soloConStock = filtros.stock === 'con'
+  const soloConStock = filtros.stock !== 'todos'
   const busqueda = normalizar(filtros.q.trim())
 
   const gruposFiltrados = useMemo(() => {
@@ -234,9 +247,9 @@ export default function CatalogoTienda({ grupos, rubros, marcas }: Props) {
           marcas={marcas}
           rubro={filtros.rubro}
           marca={filtros.marca}
-          stock={filtros.stock}
+          stock={soloConStock ? 'con' : ''}
           q={filtros.q}
-          onCambio={actualizar}
+          onCambio={cambiarFiltro}
           onLimpiar={limpiar}
         />
 
@@ -252,6 +265,17 @@ export default function CatalogoTienda({ grupos, rubros, marcas }: Props) {
           {gruposFiltrados.length === 0 ? (
             <div className="bg-white border border-border-gray rounded-lg p-12 text-center text-sm text-medium-gray">
               No hay productos con los filtros aplicados.
+              {soloConStock && (
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    onClick={() => actualizar('stock', 'todos')}
+                    className="text-offer-teal font-medium underline"
+                  >
+                    Ver también los productos sin stock
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-4 ${ocultar}`}>
