@@ -122,8 +122,6 @@ const MAX_ARTICULOS_COSTO = 6
 
 // Categorías dibujadas en Ventas por rubro/marca (las de mayor venta; el resto va a "Otros").
 const MAX_CATEGORIAS = 8
-// Rubros dibujados en Compras por rubro (los de mayor compra; el resto va a "Otros").
-const MAX_RUBROS_COMPRAS = 6
 const COLOR_OTROS = '#9CA3AF'
 const COLOR_LOCAL = '#00a19a'
 const COLOR_WEB = '#2563EB'
@@ -142,21 +140,33 @@ const COLORES_PROVEEDOR = ['#00a19a', '#3c3c3b', '#D97706', '#2563EB', '#7C3AED'
 // Tarjetas de la pantalla: una por gráfico. Para sumar un gráfico nuevo: agregar
 // una tarjeta acá y envolver su bloque en `abiertos.includes('<id>') && (...)`.
 const GRAFICOS = [
-  { id: 'utilidad', titulo: 'Utilidad mensual', descripcion: 'Utilidad bruta, gastos fijos y utilidad neta mes a mes.', icono: Percent },
+  // Ventas
   { id: 'ventas', titulo: 'Ventas mensuales', descripcion: 'Ventas por tramo del mes y punto de equilibrio.', icono: TrendingUp },
-  { id: 'compras', titulo: 'Compras por proveedor', descripcion: 'Lo comprado a cada proveedor, mes a mes.', icono: ShoppingCart },
-  { id: 'ganancia', titulo: 'Ganancia real por medio de pago', descripcion: 'Lo que te queda de cada medio de pago, descontados costo y comisiones.', icono: Wallet },
-  { id: 'margen', titulo: 'Margen por rubro', descripcion: 'Utilidad bruta en % por rubro, mes a mes.', icono: Layers },
-  { id: 'costos', titulo: 'Evolución del costo', descripcion: 'Cómo cambió lo que pagás por tus productos en cada compra.', icono: Tag },
   { id: 'categorias', titulo: 'Ventas por rubro o marca', descripcion: 'Qué categorías crecen y cuáles caen, apiladas mes a mes.', icono: BarChart3 },
-  { id: 'canal', titulo: 'Local contra tienda web', descripcion: 'Cuánto aporta cada canal por mes y si la web despega.', icono: Store },
-  { id: 'semana', titulo: 'Ventas por día y turno', descripcion: 'Promedio vendido cada día de la semana, por turno.', icono: CalendarDays },
   { id: 'diario', titulo: 'Ventas por día del mes', descripcion: 'Ventas de cada día del mes y acumulado del año por día del mes.', icono: Activity },
+  { id: 'semana', titulo: 'Ventas por día y turno', descripcion: 'Promedio vendido cada día de la semana, por turno.', icono: CalendarDays },
   { id: 'ticket', titulo: 'Ticket promedio', descripcion: 'Cantidad de ventas y ticket promedio por mes.', icono: Receipt },
+  { id: 'canal', titulo: 'Local contra tienda web', descripcion: 'Cuánto aporta cada canal por mes y si la web despega.', icono: Store },
+  // Compras
+  { id: 'compras', titulo: 'Compras por proveedor', descripcion: 'Lo comprado a cada proveedor, mes a mes.', icono: ShoppingCart },
+  { id: 'compras_rubro', titulo: 'Compras por rubro o marca', descripcion: 'En qué rubros y marcas se va la plata de las compras, mes a mes.', icono: Boxes },
+  { id: 'costos', titulo: 'Evolución del costo', descripcion: 'Cómo cambió lo que pagás por tus productos en cada compra.', icono: Tag },
+  // Rentabilidad
+  { id: 'utilidad', titulo: 'Utilidad mensual', descripcion: 'Utilidad bruta, gastos fijos y utilidad neta mes a mes.', icono: Percent },
+  { id: 'margen', titulo: 'Margen por rubro', descripcion: 'Utilidad bruta en % por rubro, mes a mes.', icono: Layers },
+  { id: 'ganancia', titulo: 'Ganancia real por medio de pago', descripcion: 'Lo que te queda de cada medio de pago, descontados costo y comisiones.', icono: Wallet },
+  // Histórico
   { id: 'hist_cover', titulo: 'Histórico previo', descripcion: 'Ventas mes a mes antes del sistema (Excel de caja y Cover, mar 2024 – jun 2026).', icono: Archive },
   { id: 'hist_total', titulo: 'Histórico + sistema', descripcion: 'Ventas mes a mes del histórico previo y del sistema, en una sola serie.', icono: History },
   { id: 'hist_anios', titulo: 'Año contra año', descripcion: 'Cada mes del año con una barra por año, para ver la evolución mes a mes entre años.', icono: Calendar },
-  { id: 'compras_rubro', titulo: 'Compras por rubro', descripcion: 'En qué rubros se va la plata de las compras, mes a mes.', icono: Boxes },
+]
+
+// Filas de tarjetas, por tema. Un gráfico nuevo tiene que figurar en una de estas filas.
+const GRUPOS_GRAFICOS: { nombre: string; ids: string[] }[] = [
+  { nombre: 'Ventas', ids: ['ventas', 'categorias', 'diario', 'semana', 'ticket', 'canal'] },
+  { nombre: 'Compras', ids: ['compras', 'compras_rubro', 'costos'] },
+  { nombre: 'Rentabilidad', ids: ['utilidad', 'margen', 'ganancia'] },
+  { nombre: 'Histórico', ids: ['hist_cover', 'hist_total', 'hist_anios'] },
 ]
 
 const NOMBRES_MES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
@@ -207,8 +217,10 @@ export default function ReportesPage() {
   // Compras: monto por mes ('YYYY-MM') y por proveedor ('p<id>'), y la lista de proveedores
   const [comprasPorMes, setComprasPorMes] = useState<Record<string, Record<string, number>>>({})
   const [proveedoresCompras, setProveedoresCompras] = useState<ProveedorCompras[]>([])
-  // Compras por rubro: mes ('YYYY-MM') -> 'r<id>' -> monto (con el flete repartido)
+  // Compras por rubro y por marca: mes ('YYYY-MM') -> 'r<id>' / 'k<id>' -> monto (con el flete repartido)
   const [comprasRubroMes, setComprasRubroMes] = useState<Record<string, Record<string, number>>>({})
+  const [comprasMarcaMes, setComprasMarcaMes] = useState<Record<string, Record<string, number>>>({})
+  const [agrupacionCompras, setAgrupacionCompras] = useState<'rubro' | 'marca'>('rubro')
   // Ganancia real por medio de pago: mes -> medio -> ventas/costo/comisión
   const [medioMes, setMedioMes] = useState<Record<string, Record<number, DetalleMedio>>>({})
   const [mediosGrafico, setMediosGrafico] = useState<MedioGrafico[]>([])
@@ -584,8 +596,8 @@ export default function ReportesPage() {
       const mesDeOrden = new Map<number, string>((ocData || []).map(oc => [oc.id, oc.fecha_orden.slice(0, 7)]))
       const acumCosto: Record<number, Record<string, { suma: number; cant: number }>> = {}
       const totalComprado = new Map<number, number>()
-      // Peso de cada rubro dentro de cada orden (importe de sus ítems), para Compras por rubro.
-      const pesosPorOrden = new Map<number, Map<string, number>>()
+      // Importe de cada artículo dentro de cada orden, para Compras por rubro o marca.
+      const pesosPorOrden = new Map<number, Map<number, number>>()
       for (const lote of partirEnLotes([...mesDeOrden.keys()], 25)) {
         const itemsOC = await traerTodo((d, h) =>
           supabase
@@ -603,9 +615,8 @@ export default function ReportesPage() {
           const cant = it.cantidad_facturada || 0
           if (costo <= 0 || cant <= 0) return
           if (it.articulo_id !== ARTICULO_ENVIO_ID) {
-            const claveRubro = `r${rubroDeArticulo.get(it.articulo_id) ?? 0}`
-            const pesos = pesosPorOrden.get(it.orden_compra_id) || new Map<string, number>()
-            pesos.set(claveRubro, (pesos.get(claveRubro) || 0) + costo * cant)
+            const pesos = pesosPorOrden.get(it.orden_compra_id) || new Map<number, number>()
+            pesos.set(it.articulo_id, (pesos.get(it.articulo_id) || 0) + costo * cant)
             pesosPorOrden.set(it.orden_compra_id, pesos)
           }
           acumCosto[it.articulo_id] = acumCosto[it.articulo_id] || {}
@@ -616,24 +627,29 @@ export default function ReportesPage() {
           totalComprado.set(it.articulo_id, (totalComprado.get(it.articulo_id) || 0) + costo * cant)
         })
       }
-      // Compras por rubro: se reparte el `total` de cada orden (flete y redondeo
-      // incluidos) en proporción al importe de sus ítems, así el total de cada mes
-      // coincide con el de Compras por proveedor.
+      // Compras por rubro y por marca: se reparte el `total` de cada orden (flete y
+      // redondeo incluidos) en proporción al importe de sus ítems, así el total de
+      // cada mes coincide con el de Compras por proveedor.
       const rubrosCompra: Record<string, Record<string, number>> = {}
+      const marcasCompra: Record<string, Record<string, number>> = {}
       ;(ocData || []).forEach(oc => {
         const mes = oc.fecha_orden.slice(0, 7)
-        const pesos = pesosPorOrden.get(oc.id) || new Map<string, number>()
-        const suma = [...pesos.values()].reduce((a, n) => a + n, 0)
-        // Orden sin ítems con importe: va entera a "Sin rubro" para no perder el monto.
-        const partes: [string, number][] = suma > 0
-          ? [...pesos.entries()].map(([k, p]) => [k, p / suma])
-          : [['r0', 1]]
+        const pesos = [...(pesosPorOrden.get(oc.id) || new Map<number, number>()).entries()]
+        const suma = pesos.reduce((a, [, n]) => a + n, 0)
+        // Orden sin ítems con importe: va entera a "Sin rubro" / "Sin marca" para no perder el monto.
+        const partes: [number, number][] = suma > 0 ? pesos.map(([id, n]) => [id, n / suma]) : [[0, 1]]
         rubrosCompra[mes] = rubrosCompra[mes] || {}
-        partes.forEach(([k, parte]) => {
-          rubrosCompra[mes][k] = (rubrosCompra[mes][k] || 0) + (oc.total || 0) * parte
+        marcasCompra[mes] = marcasCompra[mes] || {}
+        partes.forEach(([id, parte]) => {
+          const monto = (oc.total || 0) * parte
+          const r = `r${rubroDeArticulo.get(id) ?? 0}`
+          const k = `k${marcaDeArticulo.get(id) ?? 0}`
+          rubrosCompra[mes][r] = (rubrosCompra[mes][r] || 0) + monto
+          marcasCompra[mes][k] = (marcasCompra[mes][k] || 0) + monto
         })
       })
       setComprasRubroMes(rubrosCompra)
+      setComprasMarcaMes(marcasCompra)
 
       const costosArticulo: Record<number, Record<string, number>> = {}
       Object.entries(acumCosto).forEach(([id, meses]) => {
@@ -705,40 +721,61 @@ export default function ReportesPage() {
     }))
   }, [proveedoresCompras, datosCompras])
 
-  // Compras mensuales por rubro, apiladas (los MAX_RUBROS_COMPRAS mayores + "Otros").
-  const { datosComprasRubro, rubrosCompraTop, totalOtrosCompra, totalComprasRubro } = useMemo(() => {
+  // Compras por rubro o marca, apiladas por mes (las MAX_CATEGORIAS mayores + "Otros").
+  const comprasCat = useMemo(() => {
+    const fuente = agrupacionCompras === 'rubro' ? comprasRubroMes : comprasMarcaMes
+    const nombres = agrupacionCompras === 'rubro' ? nombresRubro : nombresMarca
     const totales = new Map<string, number>()
     datosFiltrados.forEach(d => {
-      Object.entries(comprasRubroMes[d.mes] || {}).forEach(([k, n]) => totales.set(k, (totales.get(k) || 0) + n))
+      Object.entries(fuente[d.mes] || {}).forEach(([k, n]) => totales.set(k, (totales.get(k) || 0) + n))
     })
-    const ordenados = [...totales.entries()].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])
-    const granTotal = ordenados.reduce((a, [, n]) => a + n, 0)
-    const top = ordenados.slice(0, MAX_RUBROS_COMPRAS).map(([k, n], i) => ({
+    const ordenadas = [...totales.entries()].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])
+    const granTotal = ordenadas.reduce((a, [, n]) => a + n, 0)
+    const top = ordenadas.slice(0, MAX_CATEGORIAS).map(([k, n], i) => ({
       key: k,
-      nombre: nombresRubro[k] || k,
+      nombre: nombres[k] || k,
       color: COLORES_PROVEEDOR[i % COLORES_PROVEEDOR.length],
       total: n,
       parte: granTotal > 0 ? (n / granTotal) * 100 : 0,
     }))
     const clavesTop = new Set(top.map(t => t.key))
-    let otrosPeriodo = 0
+    let totalOtros = 0
     const filas: FilaSerie[] = datosFiltrados.map(d => {
       const fila: FilaSerie = { mes: d.mes, label: d.label, labelCorto: d.labelCorto }
       let total = 0, otros = 0
-      Object.entries(comprasRubroMes[d.mes] || {}).forEach(([k, n]) => {
+      Object.entries(fuente[d.mes] || {}).forEach(([k, n]) => {
         total += n
         if (clavesTop.has(k)) fila[k] = n
         else otros += n
       })
-      otrosPeriodo += otros
+      totalOtros += otros
       fila.otros = otros
       fila.totalMes = total
       // Sin valor en los meses vacíos, para no dibujar un "0" sobre el eje.
       fila.totalEtiqueta = total > 0 ? total : undefined
       return fila
     })
-    return { datosComprasRubro: filas, rubrosCompraTop: top, totalOtrosCompra: otrosPeriodo, totalComprasRubro: granTotal }
-  }, [datosFiltrados, comprasRubroMes, nombresRubro])
+    // Mayores subas y bajas entre los dos últimos meses COMPLETOS con compras.
+    const mesCorriente = datos[mesActualIdx]?.mes
+    const completos = filas.filter(f => f.mes !== mesCorriente && Number(f.totalMes) > 0)
+    let subas: { nombre: string; dif: number; pct: number | null }[] = []
+    let bajas: { nombre: string; dif: number; pct: number | null }[] = []
+    let mesesComparados: [string, string] | null = null
+    if (completos.length >= 2) {
+      const a = completos[completos.length - 2]
+      const b = completos[completos.length - 1]
+      mesesComparados = [a.label, b.label]
+      const variaciones = ordenadas.map(([k]) => {
+        const va = fuente[a.mes]?.[k] || 0
+        const vb = fuente[b.mes]?.[k] || 0
+        // pct null: el mes anterior no se compró, no hay porcentaje que calcular.
+        return { nombre: nombres[k] || k, dif: vb - va, pct: va > 0 ? ((vb - va) / va) * 100 : null }
+      })
+      subas = variaciones.filter(x => x.dif > 0).sort((x, y) => y.dif - x.dif).slice(0, 3)
+      bajas = variaciones.filter(x => x.dif < 0).sort((x, y) => x.dif - y.dif).slice(0, 3)
+    }
+    return { filas, top, totalOtros, granTotal, subas, bajas, mesesComparados }
+  }, [datosFiltrados, agrupacionCompras, comprasRubroMes, comprasMarcaMes, nombresRubro, nombresMarca, datos, mesActualIdx])
 
   // Ganancia real por medio de pago, para la ventana de meses visible.
   // Ganancia real = lo cobrado − costo de la mercadería − comisión estimada del medio.
@@ -1231,28 +1268,35 @@ export default function ReportesPage() {
           </p>
 
           {/* Tarjetas: una por gráfico. Al tocarla se muestra su gráfico más abajo (uno solo a la vez). */}
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2">
-            {GRAFICOS.map(g => {
-              const activo = abiertos.includes(g.id)
-              const Icono = g.icono
-              return (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => alternarGrafico(g.id)}
-                  aria-pressed={activo}
-                  title={g.descripcion}
-                  className={`text-left rounded-lg border px-3 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a19a] ${
-                    activo ? 'border-[#00a19a] bg-[#00a19a]/5' : 'border-gray-200 bg-white hover:border-gray-300'
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    <Icono className={`w-4 h-4 shrink-0 ${activo ? 'text-[#00a19a]' : 'text-gray-400'}`} />
-                    <span className="text-xs sm:text-sm leading-tight font-semibold text-[#3c3c3b]">{g.titulo}</span>
-                  </span>
-                </button>
-              )
-            })}
+          <div className="space-y-2">
+            {GRUPOS_GRAFICOS.map(grupo => (
+              <div key={grupo.nombre} className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+                <span className="sm:w-24 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{grupo.nombre}</span>
+                <div className="flex-1 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
+                {GRAFICOS.filter(g => grupo.ids.includes(g.id)).map(g => {
+                  const activo = abiertos.includes(g.id)
+                  const Icono = g.icono
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => alternarGrafico(g.id)}
+                      aria-pressed={activo}
+                      title={g.descripcion}
+                      className={`text-left rounded-lg border px-3 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a19a] ${
+                        activo ? 'border-[#00a19a] bg-[#00a19a]/5' : 'border-gray-200 bg-white hover:border-gray-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Icono className={`w-4 h-4 shrink-0 ${activo ? 'text-[#00a19a]' : 'text-gray-400'}`} />
+                        <span className="text-xs sm:text-sm leading-tight font-semibold text-[#3c3c3b]">{g.titulo}</span>
+                      </span>
+                    </button>
+                  )
+                })}
+                </div>
+              </div>
+            ))}
           </div>
 
           {abiertos.length === 0 && (
@@ -1522,19 +1566,35 @@ export default function ReportesPage() {
           </div>
           )}
 
-          {/* Compras mensuales por rubro */}
+          {/* Compras por rubro o marca */}
           {abiertos.includes('compras_rubro') && (
           <div style={{ order: abiertos.indexOf('compras_rubro') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
-            <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
-              <Boxes className="w-4 h-4 text-gray-400" />
-              Compras mensuales por rubro
-            </h2>
-            {rubrosCompraTop.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-2">
+                <Boxes className="w-4 h-4 text-gray-400" />
+                Compras por {agrupacionCompras}
+              </h2>
+              <div className="inline-flex rounded border border-gray-300 overflow-hidden text-xs">
+                {(['rubro', 'marca'] as const).map(op => (
+                  <button
+                    key={op}
+                    type="button"
+                    onClick={() => setAgrupacionCompras(op)}
+                    aria-pressed={agrupacionCompras === op}
+                    className={`px-3 py-1.5 ${agrupacionCompras === op ? 'bg-[#00a19a] text-white' : 'bg-white text-[#3c3c3b] hover:bg-gray-50'}`}
+                  >
+                    {op === 'rubro' ? 'Por rubro' : 'Por marca'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {comprasCat.top.length === 0 ? (
               <p className="text-sm text-gray-400 py-6 text-center">No hay compras confirmadas en los meses que muestra el gráfico.</p>
             ) : (
               <>
                 <ResponsiveContainer width="100%" height={altoGrafico}>
-                  <ComposedChart data={datosComprasRubro} margin={margenGrafico}>
+                  {/* La `key` rearma el gráfico al cambiar las series, para que "Otros" quede siempre arriba. */}
+                  <ComposedChart key={comprasCat.top.map(r => r.key).join()} data={comprasCat.filas} margin={margenGrafico}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                     <XAxis
                       dataKey={esMovil ? 'labelCorto' : 'label'}
@@ -1551,7 +1611,7 @@ export default function ReportesPage() {
                         const fila = payload[0].payload as FilaSerie
                         const totalMes = Number(fila.totalMes || 0)
                         const lineas = [
-                          ...rubrosCompraTop.map(r => ({ nombre: r.nombre, color: r.color, valor: Number(fila[r.key] || 0) })),
+                          ...comprasCat.top.map(r => ({ nombre: r.nombre, color: r.color, valor: Number(fila[r.key] || 0) })),
                           { nombre: 'Otros', color: COLOR_OTROS, valor: Number(fila.otros || 0) },
                         ].filter(l => l.valor > 0).sort((a, b) => b.valor - a.valor)
                         return (
@@ -1572,27 +1632,27 @@ export default function ReportesPage() {
                     <Legend
                       content={() => (
                         <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#3c3c3b] mt-2">
-                          {rubrosCompraTop.map(r => (
+                          {comprasCat.top.map(r => (
                             <span key={r.key} className="flex items-center gap-1.5">
                               <span className="w-3 h-3 rounded-sm inline-block" style={{ background: r.color }} />
                               {r.nombre}
                               <span className="text-gray-400">({fmt(r.total)} · {fmtPct(r.parte)})</span>
                             </span>
                           ))}
-                          {totalOtrosCompra > 0 && (
+                          {comprasCat.totalOtros > 0 && (
                             <span className="flex items-center gap-1.5">
                               <span className="w-3 h-3 rounded-sm inline-block" style={{ background: COLOR_OTROS }} />
                               Otros
-                              <span className="text-gray-400">({fmt(totalOtrosCompra)} · {fmtPct((totalOtrosCompra / totalComprasRubro) * 100)})</span>
+                              <span className="text-gray-400">({fmt(comprasCat.totalOtros)} · {fmtPct((comprasCat.totalOtros / comprasCat.granTotal) * 100)})</span>
                             </span>
                           )}
                         </div>
                       )}
                     />
-                    {rubrosCompraTop.map(r => (
-                      <Bar key={r.key} dataKey={r.key} name={r.nombre} stackId="rubro" fill={r.color} />
+                    {comprasCat.top.map(r => (
+                      <Bar key={r.key} dataKey={r.key} name={r.nombre} stackId="compra" fill={r.color} />
                     ))}
-                    <Bar dataKey="otros" name="Otros" stackId="rubro" fill={COLOR_OTROS} />
+                    <Bar dataKey="otros" name="Otros" stackId="compra" fill={COLOR_OTROS} />
                     {/* Línea invisible: solo sostiene la etiqueta del total sobre cada columna
                         (una etiqueta en el último tramo desaparece cuando ese tramo vale 0). */}
                     <Line dataKey="totalEtiqueta" stroke="none" dot={false} activeDot={false} isAnimationActive={false}>
@@ -1605,12 +1665,34 @@ export default function ReportesPage() {
                     </Line>
                   </ComposedChart>
                 </ResponsiveContainer>
+                {comprasCat.mesesComparados && (comprasCat.subas.length > 0 || comprasCat.bajas.length > 0) && (
+                  <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs text-[#3c3c3b]">
+                    <div>
+                      <p className="font-semibold text-gray-500 mb-1">Más crecieron ({comprasCat.mesesComparados[0]} → {comprasCat.mesesComparados[1]})</p>
+                      {comprasCat.subas.length === 0 && <p className="text-gray-400">Ninguna</p>}
+                      {comprasCat.subas.map(x => (
+                        <p key={x.nombre}>
+                          <span className="text-green-600">▲</span> {x.nombre}: +{fmt(x.dif)} <span className="text-gray-400">({x.pct === null ? 'sin compras el mes anterior' : fmtPct(x.pct)})</span>
+                        </p>
+                      ))}
+                    </div>
+                    <div>
+                      <p className="font-semibold text-gray-500 mb-1">Más cayeron</p>
+                      {comprasCat.bajas.length === 0 && <p className="text-gray-400">Ninguna</p>}
+                      {comprasCat.bajas.map(x => (
+                        <p key={x.nombre}>
+                          <span className="text-red-600">▼</span> {x.nombre}: −{fmt(Math.abs(x.dif))} <span className="text-gray-400">({fmtPct(x.pct)})</span>
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <p className="text-[11px] text-gray-400 mt-2">
                   Órdenes de compra Confirmadas, en el mes de la fecha de la orden. El total de cada orden (con el flete) se
-                  reparte entre los rubros en proporción al importe de sus ítems, así cada mes coincide con Compras por
-                  proveedor. Se dibujan los {MAX_RUBROS_COMPRAS} rubros con más compras en estos meses y el resto va en
-                  "Otros". El rubro es el que tiene hoy cada artículo. Entre paréntesis, lo comprado en el período y su
-                  parte del total.
+                  reparte en proporción al importe de sus ítems, así cada mes coincide con Compras por proveedor. Se dibujan
+                  las {MAX_CATEGORIAS} con más compras en estos meses y el resto va en "Otros". El rubro y la marca son los
+                  que tiene hoy cada artículo. Entre paréntesis, lo comprado en el período y su parte del total. Las subas y
+                  bajas comparan los dos últimos meses completos con compras (el mes en curso no se usa).
                 </p>
               </>
             )}
@@ -1958,7 +2040,7 @@ export default function ReportesPage() {
             ) : (
               <>
                 <ResponsiveContainer width="100%" height={altoGrafico}>
-                  <BarChart data={datosCategorias} margin={margenGrafico}>
+                  <BarChart key={categoriasTop.map(c => c.key).join()} data={datosCategorias} margin={margenGrafico}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                     <XAxis
                       dataKey={esMovil ? 'labelCorto' : 'label'}
