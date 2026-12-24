@@ -163,9 +163,9 @@ const GRAFICOS = [
 
 // Filas de tarjetas, por tema. Un gráfico nuevo tiene que figurar en una de estas filas.
 const GRUPOS_GRAFICOS: { nombre: string; ids: string[] }[] = [
-  { nombre: 'Ventas', ids: ['ventas', 'categorias', 'diario', 'semana', 'ticket', 'canal'] },
-  { nombre: 'Compras', ids: ['compras', 'compras_rubro', 'costos'] },
   { nombre: 'Rentabilidad', ids: ['utilidad', 'margen', 'ganancia'] },
+  { nombre: 'Compras', ids: ['compras', 'compras_rubro', 'costos'] },
+  { nombre: 'Ventas', ids: ['ventas', 'categorias', 'diario', 'semana', 'ticket', 'canal'] },
   { nombre: 'Histórico', ids: ['hist_cover', 'hist_total', 'hist_anios'] },
 ]
 
