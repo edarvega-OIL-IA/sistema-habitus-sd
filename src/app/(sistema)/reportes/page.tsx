@@ -154,7 +154,7 @@ const GRAFICOS = [
   // Rentabilidad
   { id: 'utilidad', titulo: 'Utilidad mensual', descripcion: 'Utilidad bruta, gastos fijos y utilidad neta mes a mes.', icono: Percent },
   { id: 'margen', titulo: 'Margen por rubro', descripcion: 'Utilidad bruta en % por rubro, mes a mes.', icono: Layers },
-  { id: 'ganancia', titulo: 'Ganancia real por medio de pago', descripcion: 'Lo que te queda de cada medio de pago, descontados costo y comisiones.', icono: Wallet },
+  { id: 'ganancia', titulo: 'Ganancia por medio de pago', descripcion: 'Lo que te queda de cada medio de pago, descontados costo y comisiones.', icono: Wallet },
   // Histórico
   { id: 'hist_cover', titulo: 'Histórico previo', descripcion: 'Ventas mes a mes antes del sistema (Excel de caja y Cover, mar 2024 – jun 2026).', icono: Archive },
   { id: 'hist_total', titulo: 'Histórico + sistema', descripcion: 'Ventas mes a mes del histórico previo y del sistema, en una sola serie.', icono: History },
