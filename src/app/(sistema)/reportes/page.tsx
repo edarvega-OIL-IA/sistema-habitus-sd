@@ -169,6 +169,8 @@ interface FilaSueldo {
   aparte: number
   total: number
 }
+// Para volver a mostrar la tarjeta "Sueldos", cambiar a true.
+const MOSTRAR_SUELDOS: boolean = false
 const COLOR_RECIBO = '#00807a'
 const COLOR_APARTE = '#c55a11'
 const fmtSueldo = (n: number) =>
@@ -277,6 +279,7 @@ export default function ReportesPage() {
   // Sueldos: la tarjeta se muestra solo si el usuario puede leer la tabla (RLS).
   const [sueldos, setSueldos] = useState<FilaSueldo[]>([])
   useEffect(() => {
+    if (!MOSTRAR_SUELDOS) return
     supabase
       .from('sueldos')
       .select('periodo, tipo, recibo, aparte')
