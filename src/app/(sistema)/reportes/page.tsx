@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import {
   BarChart, Bar, ComposedChart, LineChart, Line, XAxis, YAxis, CartesianGrid,
@@ -160,14 +159,27 @@ const GRAFICOS = [
   { id: 'hist_cover', titulo: 'Histórico previo', descripcion: 'Ventas mes a mes antes del sistema (Excel de caja y Cover, mar 2024 – jun 2026).', icono: Archive },
   { id: 'hist_total', titulo: 'Histórico + sistema', descripcion: 'Ventas mes a mes del histórico previo y del sistema, en una sola serie.', icono: History },
   { id: 'hist_anios', titulo: 'Año contra año', descripcion: 'Cada mes del año con una barra por año, para ver la evolución mes a mes entre años.', icono: Calendar },
+  { id: 'sueldos', titulo: 'Sueldos', descripcion: 'Sueldos pagados mes a mes.', icono: Banknote },
 ]
+
+// Una fila de la tabla `sueldos`: `recibo` + `aparte` = lo pagado en el mes.
+interface FilaSueldo {
+  mes: string      // 'Abr 25' / 'Aguin. Jun 25'
+  recibo: number
+  aparte: number
+  total: number
+}
+const COLOR_RECIBO = '#00807a'
+const COLOR_APARTE = '#c55a11'
+const fmtSueldo = (n: number) =>
+  '$ ' + n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 // Filas de tarjetas, por tema. Un gráfico nuevo tiene que figurar en una de estas filas.
 const GRUPOS_GRAFICOS: { nombre: string; ids: string[] }[] = [
   { nombre: 'Rentabilidad', ids: ['utilidad', 'margen', 'ganancia'] },
   { nombre: 'Compras', ids: ['compras', 'compras_rubro', 'costos'] },
   { nombre: 'Ventas', ids: ['ventas', 'categorias', 'diario', 'semana', 'ticket', 'canal'] },
-  { nombre: 'Histórico', ids: ['hist_cover', 'hist_total', 'hist_anios'] },
+  { nombre: 'Histórico', ids: ['hist_cover', 'hist_total', 'hist_anios', 'sueldos'] },
 ]
 
 const NOMBRES_MES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
@@ -262,13 +274,28 @@ export default function ReportesPage() {
 
   useEffect(() => { cargarReportes() }, [])
 
-  // El acceso a Sueldos se muestra solo si el usuario puede leer la tabla (RLS).
-  const [verSueldos, setVerSueldos] = useState(false)
+  // Sueldos: la tarjeta se muestra solo si el usuario puede leer la tabla (RLS).
+  const [sueldos, setSueldos] = useState<FilaSueldo[]>([])
   useEffect(() => {
     supabase
       .from('sueldos')
-      .select('id', { count: 'exact', head: true })
-      .then(({ count }) => setVerSueldos((count ?? 0) > 0))
+      .select('periodo, tipo, recibo, aparte')
+      .order('periodo')
+      .order('tipo', { ascending: false }) // sueldo antes que aguinaldo
+      .then(({ data, error }) => {
+        if (error) console.warn('No se pudo leer sueldos:', error)
+        setSueldos((data || []).map((f: any) => {
+          const mes = etiquetaMesCorto(String(f.periodo).slice(0, 7))
+          const recibo = Number(f.recibo || 0)
+          const aparte = Number(f.aparte || 0)
+          return {
+            mes: f.tipo === 'aguinaldo' ? `Aguin. ${mes}` : mes,
+            recibo,
+            aparte,
+            total: recibo + aparte,
+          }
+        }))
+      })
   }, [])
 
   function generarMeses(desde: string, hasta: string) {
@@ -1283,7 +1310,7 @@ export default function ReportesPage() {
               <div key={grupo.nombre} className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
                 <span className="sm:w-24 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-gray-400">{grupo.nombre}</span>
                 <div className="flex-1 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
-                {GRAFICOS.filter(g => grupo.ids.includes(g.id)).map(g => {
+                {GRAFICOS.filter(g => grupo.ids.includes(g.id) && (g.id !== 'sueldos' || sueldos.length > 0)).map(g => {
                   const activo = abiertos.includes(g.id)
                   const Icono = g.icono
                   return (
@@ -1304,17 +1331,6 @@ export default function ReportesPage() {
                     </button>
                   )
                 })}
-                {grupo.nombre === 'Histórico' && verSueldos && (
-                  <Link
-                    href="/reportes/sueldos"
-                    className="rounded-lg border border-gray-200 bg-white px-3 py-2 transition-colors hover:border-gray-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a19a]"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Banknote className="w-4 h-4 shrink-0 text-gray-400" />
-                      <span className="text-xs sm:text-sm leading-tight font-semibold text-[#3c3c3b]">Sueldos</span>
-                    </span>
-                  </Link>
-                )}
                 </div>
               </div>
             ))}
@@ -1328,6 +1344,47 @@ export default function ReportesPage() {
 
           {/* Gráficos abiertos: columna flex; `order` pone arriba el último elegido. */}
           <div className="flex flex-col gap-6">
+          {/* Sueldos: todos los meses cargados (no depende del período de arriba) */}
+          {abiertos.includes('sueldos') && (
+          <div style={{ order: abiertos.indexOf('sueldos') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
+            <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-2">
+              <Banknote className="w-4 h-4 text-gray-400" />
+              Sueldos
+            </h2>
+            <div className="overflow-x-auto">
+              <div style={{ minWidth: Math.max(320, sueldos.length * 48) }}>
+                <ResponsiveContainer width="100%" height={altoGrafico}>
+                  <ComposedChart data={sueldos} margin={margenGrafico}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey="mes" tick={{ fontSize: 10 }} interval={0} angle={-45} textAnchor="end" height={70} />
+                    <YAxis tickFormatter={fmtEje} tick={{ fontSize: esMovil ? 10 : 11 }} width={esMovil ? 40 : 60} />
+                    <Tooltip
+                      content={({ active, payload }: any) => {
+                        if (!active || !payload || payload.length === 0) return null
+                        const f = payload[0].payload as FilaSueldo
+                        return (
+                          <div className="bg-white border border-gray-200 rounded shadow-sm px-3 py-2 text-xs text-[#3c3c3b] tabular-nums">
+                            <p className="font-semibold mb-1">{f.mes}</p>
+                            <p style={{ color: COLOR_RECIBO }}>{fmtSueldo(f.recibo)}</p>
+                            {f.aparte > 0 && <p style={{ color: COLOR_APARTE }}>{fmtSueldo(f.aparte)}</p>}
+                            <p className="font-semibold mt-1 pt-1 border-t border-gray-100">{fmtSueldo(f.total)}</p>
+                          </div>
+                        )
+                      }}
+                    />
+                    <Bar dataKey="recibo" stackId="sueldo" fill={COLOR_RECIBO} />
+                    <Bar dataKey="aparte" stackId="sueldo" fill={COLOR_APARTE} />
+                    {/* Línea invisible: solo sirve para escribir el total arriba de cada columna */}
+                    <Line dataKey="total" stroke="none" dot={false} activeDot={false} isAnimationActive={false}>
+                      <LabelList dataKey="total" position="top" formatter={fmtEtiqueta} style={{ fontSize: 9, fill: '#3c3c3b' }} />
+                    </Line>
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+          )}
+
           {/* Utilidad mensual */}
           {abiertos.includes('utilidad') && (
           <div style={{ order: abiertos.indexOf('utilidad') }} className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
