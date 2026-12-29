@@ -1,12 +1,13 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import {
   BarChart, Bar, ComposedChart, LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, LabelList, ReferenceLine, Cell,
 } from 'recharts'
-import { TrendingUp, Percent, Calendar, ShoppingCart, Wallet, Layers, Tag, BarChart3, Store, CalendarDays, Receipt, Activity, ChevronLeft, ChevronRight, Archive, History, Boxes } from 'lucide-react'
+import { TrendingUp, Percent, Calendar, ShoppingCart, Wallet, Layers, Tag, BarChart3, Store, CalendarDays, Receipt, Activity, ChevronLeft, ChevronRight, Archive, History, Boxes, Banknote } from 'lucide-react'
 import { ARTICULO_ENVIO_ID } from '@/lib/config'
 
 interface MesData {
@@ -260,6 +261,15 @@ export default function ReportesPage() {
   }, [])
 
   useEffect(() => { cargarReportes() }, [])
+
+  // El acceso a Sueldos se muestra solo si el usuario puede leer la tabla (RLS).
+  const [verSueldos, setVerSueldos] = useState(false)
+  useEffect(() => {
+    supabase
+      .from('sueldos')
+      .select('id', { count: 'exact', head: true })
+      .then(({ count }) => setVerSueldos((count ?? 0) > 0))
+  }, [])
 
   function generarMeses(desde: string, hasta: string) {
     const [y1, m1] = desde.slice(0, 7).split('-').map(Number)
@@ -1294,6 +1304,17 @@ export default function ReportesPage() {
                     </button>
                   )
                 })}
+                {grupo.nombre === 'Histórico' && verSueldos && (
+                  <Link
+                    href="/reportes/sueldos"
+                    className="rounded-lg border border-gray-200 bg-white px-3 py-2 transition-colors hover:border-gray-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a19a]"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Banknote className="w-4 h-4 shrink-0 text-gray-400" />
+                      <span className="text-xs sm:text-sm leading-tight font-semibold text-[#3c3c3b]">Sueldos</span>
+                    </span>
+                  </Link>
+                )}
                 </div>
               </div>
             ))}
