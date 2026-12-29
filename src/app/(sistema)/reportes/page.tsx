@@ -1445,35 +1445,33 @@ export default function ReportesPage() {
               </BarChart>
             </ResponsiveContainer>
 
-            {/* Tabla de valores — solo celular, solo meses con datos */}
-            {esMovil && (
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full text-xs text-[#3c3c3b]">
-                  <thead>
-                    <tr className="text-gray-500 border-b border-gray-200">
-                      <th className="text-left font-medium py-1.5 pr-2">Mes</th>
-                      <th className="text-right font-medium py-1.5 px-1">Bruta</th>
-                      <th className="text-right font-medium py-1.5 px-1">Gastos</th>
-                      <th className="text-right font-medium py-1.5 pl-1">Neta</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {datosFiltrados
-                      .filter(d => d.ventas > 0 || d.costosFijos > 0)
-                      .map(d => (
-                        <tr key={d.mes} className="border-b border-gray-100 last:border-0">
-                          <td className="py-1.5 pr-2 whitespace-nowrap">{d.labelCorto}</td>
-                          <td className="text-right py-1.5 px-1 tabular-nums">{fmt(d.utilidadBruta)}</td>
-                          <td className="text-right py-1.5 px-1 tabular-nums">{fmt(d.costosFijos)}</td>
-                          <td className={`text-right py-1.5 pl-1 tabular-nums font-medium ${d.utilidadNeta < 0 ? 'text-red-600' : ''}`}>
-                            {fmt(d.utilidadNeta)}
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            {/* Tabla de valores — celular y PC, solo meses con datos */}
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full sm:max-w-2xl sm:mx-auto text-xs sm:text-sm text-[#3c3c3b]">
+                <thead>
+                  <tr className="text-gray-500 border-b border-gray-200">
+                    <th className="text-left font-medium py-1.5 pr-2">Mes</th>
+                    <th className="text-right font-medium py-1.5 px-1">Bruta</th>
+                    <th className="text-right font-medium py-1.5 px-1">Gastos</th>
+                    <th className="text-right font-medium py-1.5 pl-1">Neta</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {datosFiltrados
+                    .filter(d => d.ventas > 0 || d.costosFijos > 0)
+                    .map(d => (
+                      <tr key={d.mes} className="border-b border-gray-100 last:border-0">
+                        <td className="py-1.5 pr-2 whitespace-nowrap">{d.labelCorto}</td>
+                        <td className="text-right py-1.5 px-1 tabular-nums">{fmt(d.utilidadBruta)}</td>
+                        <td className="text-right py-1.5 px-1 tabular-nums">{fmt(d.costosFijos)}</td>
+                        <td className={`text-right py-1.5 pl-1 tabular-nums font-medium ${d.utilidadNeta < 0 ? 'text-red-600' : ''}`}>
+                          {fmt(d.utilidadNeta)}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
 
             <p className="text-[11px] text-gray-400 mt-2">
               Bruta = Ventas − Costo de mercadería vendida (costo real grabado en cada venta). Gastos fijos = mismos
