@@ -129,11 +129,12 @@ export default function AvisosStockPage() {
       setArticulosMap(new Map((articulosData || []).map(a => [a.id, a])))
 
       // Stock separado (tabla articulo_stock, no una columna en articulos) —
-      // sumado por las dudas de que en algún momento haya más de una sucursal.
+      // solo el local (sucursal 1): lo que está en un gimnasio no cuenta acá.
       const { data: stockData } = await supabase
         .from('articulo_stock')
         .select('articulo_id, stock_actual')
         .in('articulo_id', articuloIds)
+        .eq('sucursal_id', 1)
       const nuevoStockMap = new Map<number, number>()
       for (const fila of stockData || []) {
         nuevoStockMap.set(fila.articulo_id, (nuevoStockMap.get(fila.articulo_id) || 0) + (fila.stock_actual || 0))
@@ -391,6 +392,7 @@ export default function AvisosStockPage() {
         .from('articulo_stock')
         .select('stock_actual')
         .eq('articulo_id', nuevo.id)
+        .eq('sucursal_id', 1)
       const stockNuevo = (stockData || []).reduce((acc, f) => acc + (f.stock_actual || 0), 0)
 
       setAvisos(prev => prev.map(a => a.id === aviso.id ? { ...a, articulo_id: nuevo.id } : a))
