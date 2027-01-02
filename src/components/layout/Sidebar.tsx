@@ -56,6 +56,7 @@ const nav: NavItem[] = [
       { label: 'Historial de Artículos', href: '/articulos/historial' },
       { label: 'Movimientos de Stock', href: '/stock' },
       { label: 'Entrega a gimnasios', href: '/stock/entrega' },
+      { label: 'Ventas de gimnasios', href: '/gimnasio' },
     ],
   },
   {
